@@ -252,6 +252,9 @@ unsigned long ledOffAt  = 0;
 // Buzzer khong chan
 bool buzzerReady = false;
 bool buzzerLow   = false;  // true = module coi kich muc THAP (xem buzzerInit)
+uint8_t buzzerMode = 0;    // cach phat tieng, chon cai to nhat bang lenh BUZTEST / BUZMODE n
+const uint32_t BUZZER_MODE_FREQ[4] = { 2000, 2000, 2700, 4000 };
+const char*    BUZZER_MODE_NAME[4] = { "2 kHz", "lien tuc (coi chu dong)", "2.7 kHz", "4 kHz" };
 int  beepLeft = 0;
 int  beepDur  = 0;
 bool beepOn   = false;
@@ -269,6 +272,8 @@ void setup() {
   // Doc cai dat coi truoc tien, de coi im ngay tu luc khoi dong
   prefs.begin("diemdanh", false);
   buzzerLow = prefs.getBool("bzlow", false);
+  buzzerMode = prefs.getUChar("bzmode", 3);   // 3 = 4 kHz: to nhat voi coi tren board that
+  if (buzzerMode > 3) buzzerMode = 3;
   buzzerInit();
   loadEnvConfig();
 
@@ -1735,6 +1740,7 @@ void emitStatus() {
   s += ",\"pending\":" + String(pendingCount);
   s += ",\"enroll\":" + String(enrollMode ? "true" : "false");
   s += ",\"bzlow\":" + String(buzzerLow ? "true" : "false");
+  s += ",\"bzmode\":" + String(buzzerMode);
   s += ",\"rfidResets\":" + String(rfidResets);
   s += ",\"temp\":" + floatOrNull(temperature);
   s += ",\"hum\":" + floatOrNull(humidity);
@@ -1768,6 +1774,17 @@ void checkSerialCommand() {
     else if (line == "FIND")   findPins();
     else if (line == "RFID")   rfidDiag();
     else if (line == "RSTTEST") rstTest();
+    else if (line == "BUZTEST") buzzerTest();
+    else if (line.startsWith("BUZMODE ")) {
+      int m = line.substring(8).toInt();
+      if (m >= 0 && m <= 3) {
+        buzzerSetMode(m);
+        LOCK(); prefs.putUChar("bzmode", m); UNLOCK();
+        logln("Coi: da luu che do " + String(m) + " (" + BUZZER_MODE_NAME[m] + ")");
+        emitStatus();
+        beep(2, 300);
+      }
+    }
     else if (line == "BUZLOW") {
       buzzerLow = !buzzerLow;
       LOCK(); prefs.putBool("bzlow", buzzerLow); UNLOCK();
@@ -2095,14 +2112,45 @@ bool alreadyAttended(String key) {
 const uint32_t BUZZER_FREQ = 2000;
 const uint8_t  BUZZER_RES  = 8;            // duty 0..255
 
+// Che do phat tieng (am luong phu thuoc loai coi):
+//  0 = song vuong 2 kHz (mac dinh cu, loai nao cung keu)
+//  1 = cap dien LIEN TUC -> to nhat voi coi CHU DONG (co mach dao dong ben trong);
+//      bam song 2 kHz lam coi chu dong keu nho / re
+//  2 = song vuong 2.7 kHz -> cong huong cua da so coi THU DONG 12 mm (to hon 2 kHz)
+//  3 = song vuong 4 kHz   -> cong huong cua coi thu dong loai nho / chip
+
 void buzzerInit() {
-  ledcAttach(BUZZER_PIN, BUZZER_FREQ, BUZZER_RES);
+  ledcAttach(BUZZER_PIN, BUZZER_MODE_FREQ[buzzerMode], BUZZER_RES);
   ledcOutputInvert(BUZZER_PIN, buzzerLow);
   ledcWrite(BUZZER_PIN, 0);
   buzzerReady = true;
 }
+void buzzerSetMode(uint8_t m) {
+  if (m > 3) return;
+  buzzerMode = m;
+  if (buzzerReady) {
+    ledcWrite(BUZZER_PIN, 0);
+    ledcChangeFrequency(BUZZER_PIN, BUZZER_MODE_FREQ[m], BUZZER_RES);
+  }
+}
 void buzzerOn() {
-  if (buzzerReady) ledcWrite(BUZZER_PIN, 128);   // song vuong 50%
+  // 255 = muc "keu" lien tuc (LEDC hieu la 100%), 128 = song vuong 50%
+  if (buzzerReady) ledcWrite(BUZZER_PIN, buzzerMode == 1 ? 255 : 128);
+}
+
+// Lenh BUZTEST: phat lan luot 4 che do (moi che do 2 tieng), nghe xem cai nao to nhat
+// roi gui "BUZMODE <so>" de luu. Xong tra lai che do dang dung.
+void buzzerTest() {
+  uint8_t saved = buzzerMode;
+  for (uint8_t m = 0; m < 4; m++) {
+    buzzerSetMode(m);
+    logln("Coi - che do " + String(m) + ": " + BUZZER_MODE_NAME[m]);
+    ev("{\"t\":\"buztest\",\"mode\":" + String(m) + "}");
+    beepWait(2, 400);
+    delay(1200);
+  }
+  buzzerSetMode(saved);
+  logln("Xong. Gui BUZMODE <0-3> de chon che do to nhat (dang dung: " + String(saved) + ")");
 }
 void buzzerOff() {
   if (buzzerReady) ledcWrite(BUZZER_PIN, 0);     // dau ra co dinh o muc "im lang"
