@@ -199,6 +199,11 @@
   .tip { position: absolute; pointer-events: none; background: var(--navy); color: #fff; font-size: 12px; line-height: 1.4;
          padding: 6px 9px; border-radius: 7px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
 
+  .buzz { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .buzz-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; flex: none; }
+  .buzz input[type=range] { flex: 1 1 220px; min-width: 160px; padding: 0; border: none; accent-color: var(--brand); height: 28px; }
+  .buzz input[type=range]:focus { outline: none; }
+  .buzz-val { width: 48px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--navy); }
   .guide { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--navy-2); }
 
   /* ---------- Dien thoai ---------- */
@@ -479,6 +484,20 @@
 
 <!-- ================= CAI DAT ================= -->
 <section class="tab" data-tab="settings" hidden>
+  <div class="card" id="buzzCard">
+    <div class="card-h"><h3>Còi trên board</h3><span class="spacer"></span><span id="buzzMsg" class="hint"></span></div>
+    <div class="buzz">
+      <span class="buzz-ico" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      </span>
+      <input type="range" id="buzzVol" min="0" max="100" step="5" value="100" aria-label="Âm lượng còi">
+      <span class="buzz-val" id="buzzVal">100%</span>
+      <button class="primary" id="buzzSaveBtn">Lưu</button>
+      <button id="buzzTestBtn">Thử còi</button>
+    </div>
+    <div class="hint" style="margin-top:8px">0% = tắt tiếng. Board áp dụng trong ~3 giây, lưu vào bộ nhớ trong. Bấm “Thử còi” để nghe mức đang lưu.</div>
+  </div>
+
   <div class="card">
     <div class="card-h"><h3>Khu · Khoa · Lớp</h3></div>
     <div class="org">
@@ -606,6 +625,8 @@ var device = null;         // {lastSeen, ip, ssid, rssi, temperature, humidity, 
 var filterDate = todayISO();
 var searchText = "";
 var timer = null;
+var buzzer = null;         // {volume, testAt} cau hinh coi tren board
+var buzzDirty = false;     // dang keo thanh am luong ma chua luu -> khong ghi de
 var session = null;        // {classId, className} lop dang diem danh, null = khong gioi han
 var classAlertList = [];   // [{key, uid, name, cls, session, ts}] moi nhat truoc
 var seenAlerts = null;     // key canh bao da thay (null = lan tai dau, khong bao)
@@ -705,7 +726,7 @@ function fetchDataNow() {
   if (!records.length && !device) setStatus("", "Đang tải dữ liệu…");   // chi lan dau
   // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
   // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
-  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts"];
+  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts", "buzzer"];
   return Promise.all(NODES.map(function (n) {
     return getNode("/" + n, n === "classAlerts" ? 'orderBy=%22%24key%22&limitToLast=30' : undefined);
   }))
@@ -731,6 +752,7 @@ function fetchDataNow() {
       org = { areas: o.areas || {}, faculties: o.faculties || {}, classes: o.classes || {} };
       stuClass = root.studentClass || {};
       session = (root.session && root.session.classId) ? root.session : null;
+      buzzer = root.buzzer || null;
       readClassAlerts(root.classAlerts);
 
       roster = [];
@@ -971,6 +993,7 @@ function render() {
   if (!userBusy($("stuBody"))) renderRoster();
   if (!userBusy(document.querySelector(".org"))) renderOrg();
   renderSession();
+  renderBuzzer();
   renderLog();
   renderChart();
   renderEnv();
@@ -1085,6 +1108,32 @@ function notifyWrongClass(a) {
     try { new Notification("Quét sai lớp", { body: msg }); } catch (e) {}
   }
 }
+
+// ---------- Am luong coi ----------
+function renderBuzzer() {
+  if (buzzDirty) return;
+  var v = buzzer && buzzer.volume !== undefined ? Number(buzzer.volume) : 100;
+  $("buzzVol").value = v;
+  $("buzzVal").textContent = v + "%";
+}
+$("buzzVol").addEventListener("input", function () {
+  buzzDirty = true;
+  $("buzzVal").textContent = this.value + "%";
+  $("buzzMsg").textContent = "Chưa lưu";
+});
+$("buzzSaveBtn").addEventListener("click", function () {
+  var v = Number($("buzzVol").value);
+  $("buzzMsg").textContent = "Đang lưu…";
+  dbPut("/buzzer/volume", v)
+    .then(function () { return dbPut("/buzzer/testAt", { ".sv": "timestamp" }); })   // luu xong keu thu luon
+    .then(function () { buzzDirty = false; $("buzzMsg").textContent = "Đã lưu " + v + "% — board kêu thử trong ~3 giây"; return fetchData(); })
+    .catch(function (err) { $("buzzMsg").textContent = "Lưu thất bại: " + err.message; });
+});
+$("buzzTestBtn").addEventListener("click", function () {
+  $("buzzMsg").textContent = "Đã gửi — board kêu trong ~3 giây";
+  dbPut("/buzzer/testAt", { ".sv": "timestamp" })
+    .catch(function (err) { $("buzzMsg").textContent = "Gửi thất bại: " + err.message; });
+});
 
 function renderSession() {
   var sel = $("sessClass");

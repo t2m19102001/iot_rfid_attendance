@@ -253,7 +253,10 @@ unsigned long ledOffAt  = 0;
 bool buzzerReady = false;
 bool buzzerLow   = false;  // true = module coi kich muc THAP (xem buzzerInit)
 uint8_t buzzerMode = 0;    // cach phat tieng, chon cai to nhat bang lenh BUZTEST / BUZMODE n
-const uint32_t BUZZER_MODE_FREQ[4] = { 2000, 2000, 2700, 4000 };
+uint8_t buzzerVol  = 100;  // am luong 0..100 (0 = tat tieng), chinh tren dashboard (node "buzzer")
+volatile bool buzzerPreview = false;   // dashboard bam "Thu coi" -> loop() keu 2 tieng
+// Che do 1 (coi chu dong): bam o 25 kHz (tai khong nghe) -> do rong xung = am luong
+const uint32_t BUZZER_MODE_FREQ[4] = { 2000, 25000, 2700, 4000 };
 const char*    BUZZER_MODE_NAME[4] = { "2 kHz", "lien tuc (coi chu dong)", "2.7 kHz", "4 kHz" };
 int  beepLeft = 0;
 int  beepDur  = 0;
@@ -272,8 +275,10 @@ void setup() {
   // Doc cai dat coi truoc tien, de coi im ngay tu luc khoi dong
   prefs.begin("diemdanh", false);
   buzzerLow = prefs.getBool("bzlow", false);
-  buzzerMode = prefs.getUChar("bzmode", 3);   // 3 = 4 kHz: to nhat voi coi tren board that
-  if (buzzerMode > 3) buzzerMode = 3;
+  buzzerMode = prefs.getUChar("bzmode", 1);   // 1 = lien tuc: board that dung coi CHU DONG (bam song thi gan nhu im)
+  if (buzzerMode > 3) buzzerMode = 1;
+  buzzerVol = prefs.getUChar("bzvol", 100);
+  if (buzzerVol > 100) buzzerVol = 100;
   buzzerInit();
   loadEnvConfig();
 
@@ -315,6 +320,7 @@ void loop() {
 
   checkButton();
   checkSerialCommand();
+  if (buzzerPreview) { buzzerPreview = false; beep(2, 300); }
   ensureWiFi();
   serviceBeep();
 
@@ -565,6 +571,45 @@ bool flushClassAlerts() {
     }
     UNLOCK();
   }
+}
+
+// (task mang) Am luong coi tu dashboard: buzzer = {volume: 0..100, testAt: <ms>}
+// testAt doi -> keu thu 2 tieng (nut "Thu coi"). Firebase chua co -> day muc dang dung len.
+void syncBuzzerFromCloud() {
+  static double lastTestAt = -1;
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/buzzer.json?auth=" + String(firebaseAuth));
+  http.setTimeout(5000);
+  int code = http.GET();
+  String body = (code == 200) ? http.getString() : "";
+  http.end();
+  if (code != 200) return;
+  body.trim();
+
+  if (body == "null" || body.length() == 0) {
+    HTTPClient& put = fbBegin("https://" + String(firebaseHost) + "/buzzer.json?auth=" + String(firebaseAuth));
+    put.addHeader("Content-Type", "application/json");
+    put.setTimeout(5000);
+    put.PUT("{\"volume\":" + String(buzzerVol) + "}");
+    put.end();
+    lastTestAt = 0;
+    return;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return;
+  int v = doc["volume"] | (int)buzzerVol;
+  double testAt = doc["testAt"] | 0.0;
+  if (v < 0) v = 0;
+  if (v > 100) v = 100;
+
+  if (v != buzzerVol) {
+    buzzerVol = v;
+    LOCK(); prefs.putUChar("bzvol", v); UNLOCK();
+    logln("Dashboard: am luong coi " + String(v) + "%");
+  }
+  // Lan doc dau tien chi ghi nho, khong keu (khoi dong lai khong keu bat ngo)
+  if (lastTestAt >= 0 && testAt != lastTestAt) buzzerPreview = true;
+  lastTestAt = testAt;
 }
 
 // (task mang) Tai lop dang diem danh + lop cua tung SV
@@ -966,6 +1011,7 @@ void netTask(void* arg) {
         lastSync = millis();
         syncRosterFromCloud();
         syncSessionFromCloud();
+        syncBuzzerFromCloud();
       }
 
       FLUSH_IF_KICKED();
@@ -1741,6 +1787,7 @@ void emitStatus() {
   s += ",\"enroll\":" + String(enrollMode ? "true" : "false");
   s += ",\"bzlow\":" + String(buzzerLow ? "true" : "false");
   s += ",\"bzmode\":" + String(buzzerMode);
+  s += ",\"bzvol\":" + String(buzzerVol);
   s += ",\"rfidResets\":" + String(rfidResets);
   s += ",\"temp\":" + floatOrNull(temperature);
   s += ",\"hum\":" + floatOrNull(humidity);
@@ -1775,6 +1822,16 @@ void checkSerialCommand() {
     else if (line == "RFID")   rfidDiag();
     else if (line == "RSTTEST") rstTest();
     else if (line == "BUZTEST") buzzerTest();
+    else if (line.startsWith("BUZVOL ")) {
+      int v = line.substring(7).toInt();
+      if (v >= 0 && v <= 100) {
+        buzzerVol = v;
+        LOCK(); prefs.putUChar("bzvol", v); UNLOCK();
+        logln("Coi: am luong " + String(v) + "%");
+        emitStatus();
+        beep(2, 300);
+      }
+    }
     else if (line.startsWith("BUZMODE ")) {
       int m = line.substring(8).toInt();
       if (m >= 0 && m <= 3) {
@@ -2133,9 +2190,21 @@ void buzzerSetMode(uint8_t m) {
     ledcChangeFrequency(BUZZER_PIN, BUZZER_MODE_FREQ[m], BUZZER_RES);
   }
 }
+// Am luong -> do rong xung:
+//  - coi chu dong (che do 1): 100 = cap dien lien tuc (to nhat); nho hon = bam 25 kHz,
+//    coi chi duoc cap dien 1 phan thoi gian -> keu nho hon. Duoi ~35% coi thuong im
+//    han nen thang am luong 1..99 duoc doi sang khoang 35%..95%.
+//  - coi thu dong (che do 0/2/3): 50% la to nhat, giam do rong xung -> nho dan.
+uint32_t buzzerDuty() {
+  if (buzzerVol == 0) return 0;
+  if (buzzerMode == 1) {
+    if (buzzerVol >= 100) return 255;
+    return 90 + (uint32_t)buzzerVol * 153 / 100;      // ~35%..95%
+  }
+  return 8 + (uint32_t)buzzerVol * 120 / 100;          // ~3%..50%
+}
 void buzzerOn() {
-  // 255 = muc "keu" lien tuc (LEDC hieu la 100%), 128 = song vuong 50%
-  if (buzzerReady) ledcWrite(BUZZER_PIN, buzzerMode == 1 ? 255 : 128);
+  if (buzzerReady) ledcWrite(BUZZER_PIN, buzzerDuty());
 }
 
 // Lenh BUZTEST: phat lan luot 4 che do (moi che do 2 tieng), nghe xem cai nao to nhat
