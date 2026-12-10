@@ -6,68 +6,155 @@
 <title>Kiểm tra quét thẻ — ESP32 RFID</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1d2125; --muted: #6b7280;
-    --ok: #12805c; --ok-bg: #e6f6ef; --warn: #a15c00; --warn-bg: #fff4e0;
-    --err: #c0262d; --err-bg: #fdecec; --info: #1f5fbf; --info-bg: #e8f0fc;
-    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    /* Cung bo mau voi dashboard.html: xanh duong / xanh than / trang */
+    --navy: #0b2545; --navy-2: #13315c; --navy-3: #1d3f72;
+    --bg: #f2f6fb; --surface: #fff; --line: #dfe7f1; --line2: #edf2f8;
+    --text: #0b2545; --muted: #5b6b82; --faint: #8f9bb0;
+    --brand: #1565d8; --brand-d: #0f50b0; --brand-l: #4c8ef0; --brand-soft: #e8f0fc;
+    --ok: #16a34a; --ok-soft: #ecfdf3; --bad: #dc2626; --bad-soft: #fef2f2; --warn: #d97706; --warn-soft: #fff7ed;
+    --radius: 14px; --shadow: 0 1px 2px rgba(11,37,69,.05), 0 2px 6px rgba(11,37,69,.06);
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin: 0; flex: 1; min-width: 220px; }
-  header h1 small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 40px; }
-  button { font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 14px; cursor: pointer; }
-  button:hover:not(:disabled) { border-color: #b8bec6; }
+  body {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- Thanh tren cung (giong dashboard) ---------- */
+  .top { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; box-shadow: 0 2px 10px rgba(11,37,69,.25); }
+  .top-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand); box-shadow: 0 0 0 2px rgba(255,255,255,.15);
+          display: grid; place-items: center; color: #fff; flex: none; }
+  .title { min-width: 0; flex: 1; }
+  h1 { font-size: 17px; margin: 0; line-height: 1.2; }
+  .tsub { color: #a9bbd6; margin: 0; font-size: 12.5px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.08);
+          border: 1px solid rgba(255,255,255,.14); font-size: 12.5px; color: #dbe6f5; max-width: 360px; min-width: 0; }
+  .chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #7f93b3; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
+  .dot.err { background: var(--bad); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
+  .navlink { color: #a9bbd6; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .navlink:hover { color: #fff; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 18px 24px 56px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  main > * { min-width: 0; }
+
+  /* ---------- Nut ---------- */
+  button {
+    font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 9px;
+    border: 1px solid #cfd9e7; background: #fff; color: var(--navy); cursor: pointer; transition: background .12s, border-color .12s;
+  }
+  button:hover:not(:disabled) { background: var(--brand-soft); }
   button:disabled { opacity: .45; cursor: default; }
-  button.primary { background: var(--info); border-color: var(--info); color: #fff; }
-  button.danger { color: var(--err); }
-  .conn { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #c4c9d0; }
-  .dot.on { background: var(--ok); }
-  .dot.err { background: var(--err); }
-  .banner { border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
-  .banner.err { background: var(--err-bg); color: var(--err); }
-  .banner.info { background: var(--info-bg); color: var(--info); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .stat .v { font-size: 18px; font-weight: 650; margin-top: 2px; }
-  .stat .s { font-size: 12.5px; color: var(--muted); word-break: break-all; }
-  .v.ok { color: var(--ok); } .v.err { color: var(--err); } .v.warn { color: var(--warn); }
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 20px; overflow: hidden; }
-  section > h2 { font-size: 15px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
-  section > h2 span { font-weight: 400; color: var(--muted); font-size: 13px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: #fafbfc; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--brand-d); }
+  button.danger { color: var(--bad); border-color: #f5c2c2; }
+  button.danger:hover:not(:disabled) { background: var(--bad-soft); }
+  .top button { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); color: #fff; flex: none; }
+  .top button:hover:not(:disabled) { background: rgba(255,255,255,.18); }
+  .top button.primary { background: var(--brand); border-color: var(--brand-l); }
+  .top button.primary:hover:not(:disabled) { background: var(--brand-d); }
+
+  /* ---------- Thong bao ---------- */
+  .banner { border-radius: 10px; padding: 11px 14px; font-size: 13.5px; border: 1px solid; }
+  .banner.err { background: var(--bad-soft); border-color: #fecaca; color: #7f1d1d; }
+  .banner.info { background: var(--brand-soft); border-color: #c7dafa; color: var(--navy-2); }
+  .banner[hidden] { display: none; }
+
+  /* ---------- The thong ke ---------- */
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (min-width: 1150px) { .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px 14px 20px; box-shadow: var(--shadow);
+          position: relative; overflow: hidden; }
+  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--line); transition: background .2s; }
+  .stat:has(.v.ok)::before { background: var(--ok); }
+  .stat:has(.v.err)::before { background: var(--bad); }
+  .stat:has(.v.warn)::before { background: var(--warn); }
+  .stat:has(.v:not(.ok):not(.err):not(.warn))::before { background: var(--navy-3); }
+  .stat .k { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .stat .v { font-size: 20px; font-weight: 800; line-height: 1.2; margin-top: 4px; letter-spacing: -.01em; color: var(--navy); }
+  .stat .s { font-size: 12px; color: var(--faint); margin-top: 2px; word-break: break-all; }
+  .v.ok { color: #15803d !important; } .v.err { color: var(--bad) !important; } .v.warn { color: #c2410c !important; }
+
+  /* ---------- Khung (card) ---------- */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .card > h2 { font-size: 15px; font-weight: 700; margin: 0; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .card > h2 span { font-weight: 600; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+  .card > h2 span:empty { display: none; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 14px 18px; }
+  .toolbar .lbl { font-weight: 700; font-size: 13px; color: var(--muted); margin-right: 4px; }
+  .toolbar .spacer { flex: 1; }
+
+  /* ---------- Bang ---------- */
+  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line2); vertical-align: top; font-size: 13.5px; }
+  th { background: #f4f7fc; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
   tr:last-child td { border-bottom: none; }
-  td.mono, .mono { font-family: var(--mono); font-size: 13px; }
-  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-  .b-ok { background: var(--ok-bg); color: var(--ok); }
-  .b-warn { background: var(--warn-bg); color: var(--warn); }
-  .b-err { background: var(--err-bg); color: var(--err); }
-  .b-info { background: var(--info-bg); color: var(--info); }
-  .b-mute { background: #eef0f3; color: var(--muted); }
-  .sub { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-  .empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px; }
-  #log { margin: 0; padding: 12px 16px; height: 280px; overflow: auto; background: #111418; color: #d6dbe1; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
-  #log .e { color: #7fb4ff; }
-  #log .x { color: #ff8a8a; }
-  details summary { cursor: pointer; }
-  .help { font-size: 14px; color: var(--muted); padding: 12px 16px; }
-  .help ol { margin: 6px 0 0; padding-left: 20px; }
-  @media (max-width: 700px) { th:nth-child(1), td:nth-child(1) { display: none; } main { padding: 16px; } }
+  tbody tr:hover td { background: #f7faff; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .empty { padding: 28px 14px; text-align: center; color: var(--faint); border-top: 1px solid var(--line2); }
+  .empty[hidden] { display: none; }
+
+  .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-ok { background: var(--ok-soft); color: #15803d; }
+  .b-warn { background: var(--warn-soft); color: #c2410c; }
+  .b-err { background: var(--bad-soft); color: #b91c1c; }
+  .b-info { background: var(--brand-soft); color: var(--brand); }
+  .b-mute { background: #eef2f8; color: var(--muted); }
+  .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  /* ---------- Nhat ky ---------- */
+  details.log summary { cursor: pointer; font-weight: 700; font-size: 15px; padding: 14px 18px; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.log summary::-webkit-details-marker { display: none; }
+  details.log summary::after { content: "▾"; color: var(--faint); margin-left: auto; transition: transform .15s; }
+  details.log:not([open]) summary::after { transform: rotate(-90deg); }
+  #log { margin: 0; padding: 12px 18px; height: 300px; overflow: auto; background: var(--navy); color: #d6e2f3;
+         font: 12.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; }
+  #log .e { color: #8fbaff; }
+  #log .x { color: #ff9b9b; }
+
+  .help { padding: 14px 18px; color: var(--navy-2); font-size: 13.5px; }
+  .help h3 { margin: 0 0 8px; font-size: 15px; color: var(--text); }
+  .help ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+
+  /* ---------- Dien thoai ---------- */
+  @media (max-width: 700px) {
+    .top-in { padding: 8px 12px; gap: 10px; flex-wrap: wrap; }
+    .logo { width: 30px; height: 30px; border-radius: 8px; }
+    .tsub, .navlink { display: none; }
+    .chip { order: 3; flex: 1 1 100%; max-width: none; }
+    main { padding: 12px 12px 40px; gap: 12px; }
+    .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { padding: 10px 12px 10px 14px; }
+    .stat .v { font-size: 16px; }
+    .toolbar { padding: 12px; }
+    .toolbar .lbl, .toolbar .spacer { display: none; }
+    .toolbar button { flex: 1 1 calc(50% - 4px); padding: 8px 10px; font-size: 12.5px; }
+    .card > h2 { padding: 12px 14px; }
+    th, td { padding: 8px 10px; }
+    th:nth-child(1), td:nth-child(1) { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Kiểm tra quét thẻ RFID
-    <small>Kết nối ESP32 qua cáp USB · xem từng lần quét có được lưu không</small>
-  </h1>
-  <div class="conn"><span class="dot" id="dot"></span><span id="connText">Chưa kết nối</span></div>
-  <button class="primary" id="btnConnect">Kết nối ESP32</button>
+<header class="top">
+  <div class="top-in">
+    <div class="logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 15h4M15 9.5a3 3 0 0 1 0 5M17.5 7.5a6 6 0 0 1 0 9"/></svg>
+    </div>
+    <div class="title">
+      <h1>Kiểm tra quét thẻ RFID</h1>
+      <p class="tsub">Kết nối ESP32 qua cáp USB · xem từng lần quét có được lưu không</p>
+    </div>
+    <a class="navlink" href="dashboard.html">← Dashboard</a>
+    <span class="chip conn"><span class="dot" id="dot"></span><span id="connText">Chưa kết nối</span></span>
+    <button class="primary" id="btnConnect">Kết nối ESP32</button>
+  </div>
 </header>
 
 <main>
@@ -88,47 +175,53 @@
     <div class="stat"><div class="k">Chế độ</div><div class="v" id="sMode">—</div><div class="s" id="sModeSub"></div></div>
   </div>
 
-  <div class="toolbar">
+  <div class="card toolbar">
+    <span class="lbl">Thao tác</span>
     <button id="btnStatus" disabled>Làm mới trạng thái</button>
     <button id="btnEnroll" disabled>Bật/tắt chế độ đăng ký thẻ</button>
     <button id="btnTest" disabled>Thử LED &amp; còi</button>
     <button id="btnRfid" disabled>Chẩn đoán RC522</button>
     <button id="btnFind" disabled>Dò chân LED/còi</button>
     <button id="btnBuzLow" disabled title="Dùng khi module còi 3 chân kêu liên tục lúc không quét">Còi kêu liên tục? Đảo mức</button>
-    <button id="btnReset" class="danger" disabled>Khởi động lại board</button>
+    <span class="spacer"></span>
     <button id="btnClear">Xoá danh sách quét</button>
+    <button id="btnReset" class="danger" disabled>Khởi động lại board</button>
   </div>
 
   <div class="banner info" id="testMsg" hidden></div>
 
-  <section>
+  <section class="card">
     <h2>Các lần quét thẻ <span id="scanCount">0 lần</span></h2>
-    <table>
-      <thead><tr><th>Giờ</th><th>Thẻ (UID)</th><th>Kết quả trên board</th><th>Gửi Firebase</th><th>Kiểm tra lại trên Firebase</th></tr></thead>
-      <tbody id="scanBody"></tbody>
-    </table>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Giờ</th><th>Thẻ (UID)</th><th>Kết quả trên board</th><th>Gửi Firebase</th><th>Kiểm tra lại trên Firebase</th></tr></thead>
+        <tbody id="scanBody"></tbody>
+      </table>
+    </div>
     <div class="empty" id="scanEmpty">Chưa có lần quét nào. Kết nối board rồi đưa thẻ lại gần RC522.</div>
   </section>
 
-  <section>
+  <section class="card">
     <h2>Danh sách thẻ đang lưu trên board <span id="rosterNote"></span></h2>
-    <table>
-      <thead><tr><th>#</th><th>UID</th><th>Tên</th></tr></thead>
-      <tbody id="rosterBody"></tbody>
-    </table>
+    <div class="tw">
+      <table>
+        <thead><tr><th>#</th><th>UID</th><th>Tên</th></tr></thead>
+        <tbody id="rosterBody"></tbody>
+      </table>
+    </div>
     <div class="empty" id="rosterEmpty">Chưa có dữ liệu — kết nối board để tải.</div>
   </section>
 
-  <section>
-    <details>
-      <summary style="padding:12px 16px;font-weight:600">Nhật ký Serial (log gốc từ board)</summary>
+  <section class="card">
+    <details class="log">
+      <summary>Nhật ký Serial (log gốc từ board)</summary>
       <pre id="log"></pre>
     </details>
   </section>
 
-  <section>
+  <section class="card">
     <div class="help">
-      <b>Cách đọc kết quả</b>
+      <h3>Cách đọc kết quả</h3>
       <ol>
         <li><b>Quét thẻ mà không có dòng mới nào</b>: board không nhận được thẻ. Kiểm tra ô RC522, thử thẻ 13.56 MHz (MIFARE) và áp sát hơn.</li>
         <li><b>“Thẻ chưa đăng ký”</b>: bấm <i>Bật/tắt chế độ đăng ký thẻ</i> (hoặc bấm nhanh nút BOOT), quét thẻ một lần, rồi tắt chế độ đăng ký.</li>
