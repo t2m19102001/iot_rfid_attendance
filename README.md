@@ -111,6 +111,33 @@ Có 3 cách nạp, **không cần cài Arduino IDE**:
 - **Nhật ký cảnh báo**: mỗi lần bắt đầu/kết thúc cảnh báo ghi vào `envAlerts`, xem ở bảng *Cảnh báo gần đây*.
 - Thử trên Wokwi: click vào DHT22 trong lúc mô phỏng, kéo thanh nhiệt độ lên > 32 °C.
 
+## Thông báo Telegram
+ESP32 gửi tin nhắn về Telegram khi có sự kiện, và trả lời lệnh gửi tới bot. Board gọi thẳng Bot API bằng HTTPS, **không cần thêm thư viện**.
+
+| Sự kiện | Tin nhắn |
+|---|---|
+| Điểm danh thành công | ✅ Tên SV, lớp đang điểm danh, UID, giờ quẹt, nhiệt độ/độ ẩm — gửi **sau khi bản ghi đã lên Firebase**, bản gửi bù sau khi mất mạng có ghi chú |
+| Quét sai lớp | ⚠️ Tên SV, lớp đang điểm danh |
+| Thẻ lạ | ❌ UID thẻ (cùng 1 thẻ chỉ báo 1 lần/phút) |
+| Môi trường | 🔥/❄️/💦/🏜 Bắt đầu và kết thúc vượt ngưỡng, lỗi cảm biến DHT22 |
+| Thiết bị | 🟢 Board khởi động, 🔄 có mạng trở lại (kèm thời gian mất mạng) |
+
+**Lệnh của bot** (gõ `/` trong Telegram để thấy menu): `/status` trạng thái máy · `/homnay` SV đã điểm danh · `/vang` SV chưa điểm danh (theo lớp đang chọn) · `/moitruong` nhiệt độ, độ ẩm · `/id` xem chat ID. Bot chỉ trả lời đúng chat ID đã cấu hình; người khác nhắn sẽ nhận lại chat ID của họ.
+
+### Cài đặt
+1. Trên Telegram nhắn `/newbot` cho **@BotFather**, đặt tên → nhận **bot token**.
+2. Nhắn `/start` cho bot vừa tạo (hoặc thêm bot vào nhóm lớp).
+3. Mở `dashboard.html` → tab **Cài đặt** → **Thông báo Telegram**: dán token, bấm **Lấy chat ID** → **Lưu** → **Gửi thử từ ESP32**. Góc phải thẻ hiện kết quả lần gửi gần nhất (`✓ Gửi được` hoặc mã lỗi).
+   - Hoặc ghi sẵn vào `sketch/secrets.h` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) rồi build lại. Ô trên dashboard để trống = dùng giá trị trong firmware.
+   - Board đang chạy với token đó sẽ "đọc mất" tin nhắn nên nút **Lấy chat ID** có thể không thấy gì → nhắn `/id` cho bot.
+4. Chọn loại thông báo muốn nhận bằng các ô tick. Cấu hình lưu ở node `telegram` trên Firebase và trong NVS của board (mất mạng/khởi động lại vẫn giữ).
+
+Gửi thử qua Serial Monitor: gõ `TGTEST`.
+
+> **Mạng chặn Telegram:** nếu thẻ cấu hình báo `Lỗi 0: Không kết nối được api.telegram.org`, mạng đang chặn Telegram. Dùng hotspot 4G khác nhà mạng, hoặc dựng một proxy chuyển tiếp Bot API (vd Cloudflare Worker) rồi khai báo `#define TELEGRAM_API_HOST "ten-proxy.workers.dev"` trong `secrets.h`. Khi không tới được Telegram, board tạm nghỉ 30 giây giữa các lần thử để không làm chậm việc gửi điểm danh lên Firebase.
+>
+> Bot token lưu trong Firebase (node `telegram`) và đọc được bằng database secret — cùng mức bảo mật với phần còn lại của đồ án. Lộ token thì nhắn `/revoke` cho @BotFather để đổi.
+
 ## 5. Giả lập quẹt thẻ RFID trong Wokwi
 Wokwi không có một "thẻ vật lý" riêng trên canvas. Để giả lập quẹt thẻ:
 1. Trong lúc mô phỏng đang chạy, click vào module RC522 trên sơ đồ.

@@ -498,6 +498,43 @@
     <div class="hint" style="margin-top:8px">0% = tắt tiếng. Board áp dụng trong ~3 giây, lưu vào bộ nhớ trong. Bấm “Thử còi” để nghe mức đang lưu.</div>
   </div>
 
+  <div class="card" id="tgCard">
+    <div class="card-h"><h3>Thông báo Telegram</h3><span class="spacer"></span><span id="tgState" class="hint"></span></div>
+    <label class="toggle" style="font-size:13.5px">
+      <input type="checkbox" id="tgOn"> Bật gửi thông báo về Telegram
+    </label>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:2 1 320px">
+        <label class="f" for="tgToken">Bot token</label>
+        <input id="tgToken" type="password" autocomplete="off" placeholder="Để trống = dùng token trong firmware (secrets.h)">
+      </div>
+      <div>
+        <label class="f" for="tgChat">Chat ID nhận tin</label>
+        <input id="tgChat" autocomplete="off" placeholder="VD: 123456789 hoặc -100… (nhóm)">
+      </div>
+      <div style="flex:0 0 auto">
+        <button id="tgFindBtn" title="Đọc tin nhắn gần nhất gửi tới bot để lấy chat ID">Lấy chat ID</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:13.5px">
+      <label class="toggle"><input type="checkbox" data-tg-ev="attend"> Điểm danh thành công</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="wrongClass"> Quét sai lớp</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="invalid"> Thẻ lạ</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="env"> Cảnh báo nhiệt độ / độ ẩm</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="device"> Board khởi động / có mạng lại</label>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+      <button class="primary" id="tgSaveBtn">Lưu</button>
+      <button id="tgTestBtn">Gửi thử từ ESP32</button>
+      <span id="tgMsg" class="hint"></span>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      Board tải cấu hình trong ~10 giây. Trên Telegram, nhắn cho bot: <code>/status</code> trạng thái máy,
+      <code>/homnay</code> danh sách đã điểm danh, <code>/vang</code> chưa điểm danh, <code>/moitruong</code> nhiệt độ – độ ẩm,
+      <code>/id</code> xem chat ID. Bot chỉ trả lời đúng chat ID đã lưu.
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-h"><h3>Khu · Khoa · Lớp</h3></div>
     <div class="org">
@@ -627,6 +664,9 @@ var searchText = "";
 var timer = null;
 var buzzer = null;         // {volume, testAt} cau hinh coi tren board
 var buzzDirty = false;     // dang keo thanh am luong ma chua luu -> khong ghi de
+var tg = null;             // {enabled, token, chatId, events{...}, testAt} cau hinh Telegram
+var tgStatus = null;       // {ok, code, err, at, fwToken, fwChat} ESP32 ghi sau moi lan gui
+var tgDirty = false;       // dang sua o cau hinh Telegram ma chua luu
 var session = null;        // {classId, className} lop dang diem danh, null = khong gioi han
 var classAlertList = [];   // [{key, uid, name, cls, session, ts}] moi nhat truoc
 var seenAlerts = null;     // key canh bao da thay (null = lan tai dau, khong bao)
@@ -726,7 +766,8 @@ function fetchDataNow() {
   if (!records.length && !device) setStatus("", "Đang tải dữ liệu…");   // chi lan dau
   // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
   // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
-  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts", "buzzer"];
+  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts", "buzzer",
+               "telegram", "telegramStatus"];
   return Promise.all(NODES.map(function (n) {
     return getNode("/" + n, n === "classAlerts" ? 'orderBy=%22%24key%22&limitToLast=30' : undefined);
   }))
@@ -753,6 +794,8 @@ function fetchDataNow() {
       stuClass = root.studentClass || {};
       session = (root.session && root.session.classId) ? root.session : null;
       buzzer = root.buzzer || null;
+      tg = root.telegram || null;
+      tgStatus = root.telegramStatus || null;
       readClassAlerts(root.classAlerts);
 
       roster = [];
@@ -994,6 +1037,7 @@ function render() {
   if (!userBusy(document.querySelector(".org"))) renderOrg();
   renderSession();
   renderBuzzer();
+  renderTelegram();
   renderLog();
   renderChart();
   renderEnv();
@@ -1133,6 +1177,104 @@ $("buzzTestBtn").addEventListener("click", function () {
   $("buzzMsg").textContent = "Đã gửi — board kêu trong ~3 giây";
   dbPut("/buzzer/testAt", { ".sv": "timestamp" })
     .catch(function (err) { $("buzzMsg").textContent = "Gửi thất bại: " + err.message; });
+});
+
+// ---------- Thong bao Telegram ----------
+var TG_EVENTS = ["attend", "wrongClass", "invalid", "env", "device"];
+function tgEvInputs() { return Array.prototype.slice.call(document.querySelectorAll("[data-tg-ev]")); }
+
+function renderTelegram() {
+  var c = tg || {};
+  var ev = c.events || {};
+  if (!tgDirty) {
+    $("tgOn").checked = c.enabled !== false;
+    if (document.activeElement !== $("tgToken")) $("tgToken").value = c.token || "";
+    if (document.activeElement !== $("tgChat")) $("tgChat").value = c.chatId ? String(c.chatId) : "";
+    tgEvInputs().forEach(function (el) { el.checked = ev[el.getAttribute("data-tg-ev")] !== false; });
+  }
+  var s = tgStatus || {};
+  $("tgToken").placeholder = s.fwToken ? "Để trống = dùng token trong firmware (đã có)"
+                                       : "Dán token từ @BotFather (firmware chưa có token)";
+  $("tgChat").placeholder = s.fwChat ? "Để trống = dùng " + s.fwChat + " (firmware)" : "VD: 123456789 hoặc -100… (nhóm)";
+
+  var st = $("tgState");
+  var hasTok = !!(c.token || s.fwToken), hasChat = !!(c.chatId || s.fwChat);
+  var txt, color = "";
+  if (c.enabled === false) txt = "Đang tắt";
+  else if (!hasTok || !hasChat) { txt = "Chưa đủ cấu hình (" + (!hasTok ? "thiếu token" : "thiếu chat ID") + ")"; color = "#b7791f"; }
+  else if (!s.at) txt = "Chưa gửi tin nào";
+  else if (s.ok) { txt = "✓ Gửi được · " + fmtDateTime(s.at); color = "#2b8a3e"; }
+  else { txt = "✗ Lỗi " + (s.code || "") + (s.err ? ": " + s.err : "") + " · " + fmtDateTime(s.at); color = "#c92a2a"; }
+  if (st.textContent !== txt) st.textContent = txt;
+  st.style.color = color;
+}
+
+["tgOn", "tgToken", "tgChat"].forEach(function (id) {
+  $(id).addEventListener("input", function () { tgDirty = true; $("tgMsg").textContent = "Chưa lưu"; });
+});
+tgEvInputs().forEach(function (el) {
+  el.addEventListener("change", function () { tgDirty = true; $("tgMsg").textContent = "Chưa lưu"; });
+});
+renderTelegram();   // hien mac dinh (bat het) ngay ca khi chua tai duoc Firebase
+
+function tgSave() {
+  var events = {};
+  tgEvInputs().forEach(function (el) { events[el.getAttribute("data-tg-ev")] = el.checked; });
+  var chat = $("tgChat").value.trim();
+  var val = {
+    enabled: $("tgOn").checked,
+    token: $("tgToken").value.trim(),
+    chatId: chat,
+    events: events
+  };
+  if (tg && tg.testAt) val.testAt = tg.testAt;      // giu moc "gui thu" cu, khong gui lai
+  if (val.token && !/^\d+:[\w-]{30,}$/.test(val.token)) return Promise.reject(new Error("Token không đúng dạng 123456:ABC…"));
+  if (chat && !/^-?\d+$/.test(chat) && !/^@\w+$/.test(chat)) return Promise.reject(new Error("Chat ID phải là số (hoặc @tenkenh)"));
+  return dbPut("/telegram", val).then(function () { tg = val; tgDirty = false; });
+}
+
+$("tgSaveBtn").addEventListener("click", function () {
+  $("tgMsg").textContent = "Đang lưu…";
+  tgSave()
+    .then(function () { $("tgMsg").textContent = "Đã lưu — board áp dụng trong ~10 giây"; renderTelegram(); })
+    .catch(function (err) { $("tgMsg").textContent = "Lưu thất bại: " + err.message; });
+});
+
+$("tgTestBtn").addEventListener("click", function () {
+  $("tgMsg").textContent = "Đang gửi…";
+  (tgDirty ? tgSave() : Promise.resolve())
+    .then(function () { return dbPut("/telegram/testAt", { ".sv": "timestamp" }); })
+    .then(function () { $("tgMsg").textContent = "Đã yêu cầu — ESP32 gửi tin thử trong ~10 giây, kết quả hiện ở góc phải"; })
+    .catch(function (err) { $("tgMsg").textContent = "Gửi thất bại: " + err.message; });
+});
+
+// Lay chat ID: doc tin nhan moi nhat gui toi bot (nguoi dung nhan /start cho bot truoc).
+// Trinh duyet goi thang Bot API (Telegram cho phep CORS); khong luu token o dau khac.
+$("tgFindBtn").addEventListener("click", function () {
+  var token = $("tgToken").value.trim();
+  if (!token) { $("tgMsg").textContent = "Nhập bot token vào ô bên trái trước (token trong firmware trình duyệt không đọc được)."; return; }
+  $("tgMsg").textContent = "Đang đọc tin nhắn gửi tới bot…";
+  fetch("https://api.telegram.org/bot" + encodeURIComponent(token).replace("%3A", ":") + "/getUpdates?limit=20")
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) throw new Error(d.description || "Telegram từ chối");
+      var chats = [];
+      (d.result || []).forEach(function (u) {
+        var m = u.message || u.channel_post || u.my_chat_member;
+        if (m && m.chat && chats.every(function (c) { return c.id !== m.chat.id; })) chats.push(m.chat);
+      });
+      if (!chats.length) {
+        $("tgMsg").textContent = "Chưa thấy tin nào. Mở Telegram, nhắn /start cho bot rồi bấm lại. " +
+          "(Nếu ESP32 đang chạy với token này, bot đã đọc mất tin — nhắn /id cho bot để xem chat ID.)";
+        return;
+      }
+      var c = chats[chats.length - 1];
+      $("tgChat").value = String(c.id);
+      tgDirty = true;
+      $("tgMsg").textContent = "Tìm thấy: " + (c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || c.id) +
+        " (" + c.type + ") — bấm Lưu";
+    })
+    .catch(function (err) { $("tgMsg").textContent = "Không đọc được: " + err.message + " (mạng có thể chặn Telegram)"; });
 });
 
 function renderSession() {

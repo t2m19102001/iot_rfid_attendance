@@ -73,6 +73,47 @@ const char* NTP_SERVER_2        = "time.google.com";
 const char* firebaseHost = FIREBASE_HOST;
 const char* firebaseAuth = FIREBASE_AUTH;
 
+// ---------- Thong bao Telegram ----------
+// Token bot (tao bang @BotFather) + chat ID nhan tin. Dat mac dinh trong secrets.h,
+// hoac nhap tren dashboard (tab Cai dat > Thong bao Telegram) - khong can nap lai code.
+// secrets.h cu chua co 3 dong nay van build duoc (mac dinh = chua cau hinh).
+#ifndef TELEGRAM_BOT_TOKEN
+#define TELEGRAM_BOT_TOKEN ""
+#endif
+#ifndef TELEGRAM_CHAT_ID
+#define TELEGRAM_CHAT_ID ""
+#endif
+// Mang chan api.telegram.org -> doi sang host trung gian (proxy) chuyen tiep Bot API
+#ifndef TELEGRAM_API_HOST
+#define TELEGRAM_API_HOST "api.telegram.org"
+#endif
+
+// Loai thong bao (bat/tat tung loai tren dashboard)
+const uint8_t TG_ATTEND  = 1;    // diem danh thanh cong
+const uint8_t TG_WRONG   = 2;    // quet sai lop
+const uint8_t TG_INVALID = 4;    // the la chua dang ky
+const uint8_t TG_ENV     = 8;    // canh bao nhiet do / do am / loi cam bien
+const uint8_t TG_DEVICE  = 16;   // board khoi dong / co mang lai
+const uint8_t TG_ALL     = 31;
+const uint8_t TG_TEST    = 0;    // tin gui thu / tra loi lenh bot - luon gui neu da cau hinh
+
+// Cau hinh hien hanh (doc/ghi khi LOCK). tgToken/tgChat rong = dung gia tri trong secrets.h
+String  tgToken  = "";
+String  tgChat   = "";
+bool    tgOn     = true;
+uint8_t tgMask   = TG_ALL;
+
+struct TgMsg {
+  String  text;
+  uint8_t kind;
+  String  chat;     // "" = chat da cau hinh; khac = tra loi nguoi la (bao chat_id cua ho)
+};
+const unsigned long TG_POLL_INTERVAL = 3000;   // hoi lenh moi tu bot (/status, /vang ...)
+const int TG_QUEUE_SIZE = 8;
+TgMsg tgQueue[TG_QUEUE_SIZE];
+int   tgCount = 0;                  // doc/ghi khi LOCK()
+const unsigned long TG_MIN_GAP = 1100;   // Telegram gioi han ~1 tin/giay cho moi chat
+
 const unsigned long HEARTBEAT_INTERVAL   = 20000;   // bao cho dashboard biet board con song
 const unsigned long ROSTER_SYNC_INTERVAL = 3000;    // tai lai danh sach sinh vien tu Firebase (xoa SV tren web co hieu luc sau <= 3s)
 
@@ -189,6 +230,7 @@ const unsigned long SCREEN_INTERVAL = 3000;
 unsigned long lastWifiRetry = 0;
 volatile bool timeSynced = false;
 bool wasConnected = false;
+unsigned long wifiLostAt = 0;   // millis() luc mat WiFi (0 = dang co mang / chua tung mat)
 
 bool enrollMode = false;
 unsigned long enrollStarted = 0;
@@ -264,6 +306,10 @@ bool beepOn   = false;
 unsigned long beepNext = 0;
 
 void netTask(void* arg);
+bool   tgNotify(uint8_t kind, const String& text);
+bool   tgNotify(uint8_t kind, const String& text, const String& chat);
+String fmtEpoch(time_t sec);
+String htmlEscape(String s);
 
 // ====================================================================
 //  SETUP
@@ -281,6 +327,7 @@ void setup() {
   if (buzzerVol > 100) buzzerVol = 100;
   buzzerInit();
   loadEnvConfig();
+  loadTelegramConfig();
 
   pinMode(BOOT_BTN, INPUT_PULLUP);
   pinMode(LED_GREEN, OUTPUT);
@@ -476,6 +523,16 @@ void handleAttendance(String uidSpaced) {
     digitalWrite(LED_RED, HIGH);
     beep(2, 150);
     showResult(1500);
+    // Cung 1 the la quet lien tuc -> chi bao Telegram 1 lan moi phut
+    static String lastBadUid = "";
+    static unsigned long lastBadAt = 0;
+    if (key != lastBadUid || millis() - lastBadAt >= 60000) {
+      lastBadUid = key;
+      lastBadAt = millis();
+      tgNotify(TG_INVALID, "❌ <b>Thẻ lạ chưa đăng ký</b>\n"
+                           "🏷 UID: <code>" + uidSpaced + "</code>\n"
+                           "🕒 " + fmtEpoch(currentEpoch()));
+    }
     return;
   }
 
@@ -497,6 +554,11 @@ void handleAttendance(String uidSpaced) {
     queueClassAlert(key, name, myClass, sess);
     logln("Quet sai lop: " + name + " (lop " + (myClass.length() ? myClass : String("?")) + ") - dang diem danh " +
           (sessName.length() ? sessName : sess));
+    tgNotify(TG_WRONG, "⚠️ <b>Quét sai lớp</b>\n"
+                       "👤 " + htmlEscape(name) + "\n"
+                       "🏫 Đang điểm danh lớp: " + htmlEscape(sessName.length() ? sessName : sess) + "\n"
+                       "📌 " + String(myClass.length() ? "Sinh viên thuộc lớp khác" : "Sinh viên chưa được xếp lớp") + "\n"
+                       "🕒 " + fmtEpoch(currentEpoch()));
     showResult(2000);
     return;
   }
@@ -748,7 +810,20 @@ bool flushQueue() {
       pendingCount--;
     }
     int left = pendingCount;
+    String sess = sessionClass, sessName = sessionClassName;
+    bool inSession = sess.length() && classOfStudent(uid) == sess;
     UNLOCK();
+
+    // Ban ghi da len Firebase -> bao Telegram (ban gui bu sau khi mat mang co ghi chu)
+    time_t nowSec = currentEpoch();
+    bool late = rec.capturedAt > 0 && nowSec > 0 && nowSec - rec.capturedAt > 60;
+    String msg = "✅ <b>Điểm danh thành công</b>\n👤 " + htmlEscape(rec.name) + "\n";
+    if (inSession) msg += "🏫 Lớp: " + htmlEscape(sessName.length() ? sessName : sess) + "\n";
+    msg += "🏷 UID: <code>" + rec.uid + "</code>\n";
+    msg += "🕒 " + fmtEpoch(rec.capturedAt > 0 ? rec.capturedAt : nowSec);
+    if (!isnan(rec.temperature)) msg += "\n🌡 " + String(rec.temperature, 1) + " °C · 💧 " + floatOrNull(rec.humidity) + " %";
+    if (late) msg += "\n<i>(gửi bù sau khi board mất mạng)</i>";
+    tgNotify(TG_ATTEND, msg);
 
     ev("{\"t\":\"flush\",\"uid\":\"" + uid + "\",\"code\":" + String(lastFbCode) +
        ",\"key\":\"" + lastFbKey + "\",\"pending\":" + String(left) + "}");
@@ -967,7 +1042,7 @@ bool fbRetryable(int code) {
 // ====================================================================
 void netTask(void* arg) {
   unsigned long lastHb = 0, lastSync = 0, lastNtp = 0, lastFail = 0, lastCmd = 0, lastAtt = 0;
-  unsigned long lastEnvLog = 0, lastEnvCfg = 0, lastPrune = 0;
+  unsigned long lastEnvLog = 0, lastEnvCfg = 0, lastPrune = 0, lastTgPoll = 0;
   bool envLogged = false, pruned = false;
   bool failed = false;
 
@@ -1025,8 +1100,15 @@ void netTask(void* arg) {
       if (kick || lastEnvCfg == 0 || millis() - lastEnvCfg >= ENV_CFG_INTERVAL) {
         lastEnvCfg = millis();
         syncEnvConfig();
+        syncTelegramFromCloud();
       }
       flushEnvEvents();
+      flushTelegram();
+      FLUSH_IF_KICKED();
+      if (millis() - lastTgPoll >= TG_POLL_INTERVAL) {
+        lastTgPoll = millis();
+        pollTelegram();
+      }
       // Diem dau tien ngay khi co gio NTP + so lieu, sau do 5 phut 1 diem
       // (gui loi thi 30s sau thu lai)
       if (timeSynced && dhtOk && (!envLogged || millis() - lastEnvLog >= ENV_LOG_INTERVAL)) {
@@ -1340,6 +1422,7 @@ void ensureWiFi() {
 
   if (wasConnected) {
     wasConnected = false;
+    wifiLostAt = millis();
     logln("Mat ket noi WiFi - se tu thu lai");
   }
 
@@ -1356,9 +1439,24 @@ void ensureWiFi() {
 }
 
 void onWiFiConnected() {
+  static bool firstTime = true;
   wasConnected = true;
   logln("WiFi da ket noi: " + WiFi.localIP().toString());
   logln("Cuong do song (RSSI): " + String(WiFi.RSSI()) + " dBm");
+
+  String net = "📶 WiFi: " + htmlEscape(WiFi.SSID()) + " · " + WiFi.localIP().toString() + " · " + String(WiFi.RSSI()) + " dBm";
+  if (firstTime) {
+    tgNotify(TG_DEVICE, "🟢 <b>Máy điểm danh đã khởi động</b>\n" + net + "\n👥 " + String(rosterCount) + " sinh viên trong danh sách");
+  } else {
+    String off = "";
+    if (wifiLostAt) {
+      unsigned long sec = (millis() - wifiLostAt) / 1000;
+      off = "\n⏱ Mất mạng " + (sec >= 60 ? String(sec / 60) + " phút " : String("")) + String(sec % 60) + " giây";
+    }
+    tgNotify(TG_DEVICE, "🔄 <b>Máy điểm danh có mạng trở lại</b>\n" + net + off);
+  }
+  firstTime = false;
+  wifiLostAt = 0;
 
   netKick = true;       // task mang: dong bo gio, gui bu, heartbeat, tai danh sach ngay
   emitStatus();
@@ -1763,6 +1861,375 @@ void showSensorScreen() {
 // ====================================================================
 // Moi dong bat dau bang "@EV " la 1 su kien dang JSON, trang web doc qua USB.
 // In ca dong bang 1 lan ghi -> 2 nhan cung in cung luc khong bi tron chu vao nhau
+// ====================================================================
+//  THONG BAO TELEGRAM
+//  - loop() / task mang goi tgNotify() -> chi xep tin vao hang doi, khong cho mang
+//  - task mang: flushTelegram() gui tung tin (<= 1 tin/giay), pollTelegram() nhan lenh
+//  - cau hinh tren dashboard: node "telegram" = {enabled, token, chatId, events{...}, testAt}
+//    ket qua gui gan nhat:    node "telegramStatus" = {ok, code, err, at, fwToken, fwChat}
+//  Goi thang Bot API bang HTTPClient (khong can thu vien UniversalTelegramBot).
+// ====================================================================
+WiFiClientSecure tgTls;
+HTTPClient       tgHttp;
+int    tgLastCode = 0;      // chi task mang dung
+String tgLastErr  = "";
+long   tgOffset   = 0;      // update_id ke tiep can lay tu getUpdates
+// Khong toi duoc Telegram (mang chan / mat Internet) -> tam nghi, de 1 lan bat tay TLS
+// that bai (toi 8s) khong lap lai lien tuc va lam cham viec gui diem danh len Firebase.
+unsigned long tgDownUntil = 0;
+const unsigned long TG_DOWN_BACKOFF = 30000;
+bool tgIsDown() { return tgDownUntil && (long)(millis() - tgDownUntil) < 0; }
+
+// Goi khi da LOCK(): token / chat ID dang dung (dashboard ghi de secrets.h)
+String tgEffToken() { return tgToken.length() ? tgToken : String(TELEGRAM_BOT_TOKEN); }
+String tgEffChat()  { return tgChat.length()  ? tgChat  : String(TELEGRAM_CHAT_ID); }
+
+void loadTelegramConfig() {
+  tgToken = prefs.getString("tgtok", "");
+  tgChat  = prefs.getString("tgchat", "");
+  tgOn    = prefs.getBool("tgon", true);
+  tgMask  = prefs.getUChar("tgmask", TG_ALL);
+}
+
+// Xep 1 tin vao hang doi. Tra ve false neu chua cau hinh / dang tat / loai tin bi tat.
+bool tgNotify(uint8_t kind, const String& text, const String& chat) {
+  LOCK();
+  bool want = (kind == TG_TEST) || (tgOn && (tgMask & kind));
+  bool ok = want && tgEffToken().length() && (chat.length() || tgEffChat().length());
+  if (ok) {
+    if (tgCount >= TG_QUEUE_SIZE) {               // day -> bo tin cu nhat
+      for (int i = 1; i < TG_QUEUE_SIZE; i++) tgQueue[i - 1] = tgQueue[i];
+      tgCount = TG_QUEUE_SIZE - 1;
+    }
+    tgQueue[tgCount].text = text;
+    tgQueue[tgCount].kind = kind;
+    tgQueue[tgCount].chat = chat;
+    tgCount++;
+  }
+  UNLOCK();
+  return ok;
+}
+bool tgNotify(uint8_t kind, const String& text) { return tgNotify(kind, text, ""); }
+
+// Chuoi JSON giu xuong dong (jsonEscape bo ky tu dieu khien, Telegram can "\n")
+String tgJsonText(const String& s) {
+  String out = "";
+  out.reserve(s.length() + 16);
+  for (unsigned int i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') { out += '\\'; out += c; }
+    else if (c == '\n') out += "\\n";
+    else if (c >= 0 && c < 0x20) continue;
+    else out += c;
+  }
+  return out;
+}
+
+String fmtEpoch(time_t sec) {
+  if (sec <= 0) return "(chưa có giờ)";
+  struct tm t;
+  localtime_r(&sec, &t);                 // configTime() da dat mui gio GMT+7
+  char buf[24];
+  strftime(buf, sizeof(buf), "%H:%M:%S %d/%m/%Y", &t);
+  return String(buf);
+}
+
+// (task mang) Goi 1 ham Bot API. Tra ve HTTP code (<= 0 = loi mang / TLS).
+int tgApi(const String& token, const String& method, const String& payload, String& resp) {
+  static bool init = false;
+  if (!init) {
+    tgTls.setInsecure();                 // giong Firebase; dung duoc ca khi qua proxy
+    tgTls.setHandshakeTimeout(8);        // mac dinh 120s -> treo task mang qua lau
+    init = true;
+  }
+  if (tgIsDown()) return HTTPC_ERROR_CONNECTION_REFUSED;
+  tgHttp.begin(tgTls, "https://" + String(TELEGRAM_API_HOST) + "/bot" + token + "/" + method);
+  tgHttp.setReuse(true);
+  tgHttp.addHeader("Content-Type", "application/json");
+  tgHttp.setTimeout(8000);
+  int code = tgHttp.POST(payload);
+  if (fbRetryable(code)) code = tgHttp.POST(payload);    // ket noi keep-alive cu da dong
+  resp = (code > 0) ? tgHttp.getString() : "";
+  tgHttp.end();
+  if (code <= 0) { tgTls.stop(); tgDownUntil = millis() + TG_DOWN_BACKOFF; }
+  else tgDownUntil = 0;
+  return code;
+}
+
+// (task mang) Ghi ket qua gui gan nhat cho dashboard hien thi
+void tgWriteStatus() {
+  bool ok = tgLastCode >= 200 && tgLastCode < 300;
+  String p = "{\"ok\":" + String(ok ? "true" : "false") + ",\"code\":" + String(tgLastCode) +
+             ",\"err\":\"" + jsonEscape(tgLastErr) + "\",\"at\":{\".sv\":\"timestamp\"}" +
+             ",\"fwToken\":" + String(strlen(TELEGRAM_BOT_TOKEN) ? "true" : "false") +
+             ",\"fwChat\":\"" + jsonEscape(TELEGRAM_CHAT_ID) + "\"}";
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/telegramStatus.json?auth=" + String(firebaseAuth));
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(5000);
+  http.PUT(p);
+  http.end();
+}
+
+// (task mang) Gui tin dau hang doi. Moi lan goi gui toi da 1 tin de khong lam cham Firebase.
+void flushTelegram() {
+  static unsigned long nextAt = 0;
+  if (tgIsDown() || (nextAt && (long)(millis() - nextAt) < 0)) return;
+
+  LOCK();
+  if (tgCount == 0) { UNLOCK(); return; }
+  TgMsg m = tgQueue[0];
+  String token = tgEffToken();
+  String chat  = m.chat.length() ? m.chat : tgEffChat();
+  UNLOCK();
+
+  String payload = "{\"chat_id\":\"" + jsonEscape(chat) + "\",\"text\":\"" + tgJsonText(m.text) +
+                   "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true}";
+  String resp;
+  int code = token.length() ? tgApi(token, "sendMessage", payload, resp) : 401;
+
+  String desc = "";
+  long retryAfter = 0;
+  if (resp.length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, resp)) {
+      desc = doc["description"] | "";
+      retryAfter = doc["parameters"]["retry_after"] | 0;
+    }
+  }
+
+  // 2xx: xong. 4xx (sai token / sai chat ID / bot bi chan): bo tin, khong ket hang doi.
+  // 429 (gui qua nhanh), 5xx, loi mang: giu lai, thu lai sau.
+  bool drop = (code >= 200 && code < 300) || (code >= 400 && code < 500 && code != 429);
+  if (code == 429)      nextAt = millis() + (retryAfter > 0 ? retryAfter * 1000UL : 5000UL);
+  else if (code <= 0)   nextAt = 0;                 // tgDownUntil da dat thoi gian nghi
+  else if (code >= 500) nextAt = millis() + 10000;
+  else                  nextAt = millis() + TG_MIN_GAP;
+
+  if (drop) {
+    LOCK();
+    if (tgCount > 0 && tgQueue[0].text == m.text) {
+      for (int i = 1; i < tgCount; i++) tgQueue[i - 1] = tgQueue[i];
+      tgCount--;
+    }
+    UNLOCK();
+  }
+
+  if (code <= 0) desc = "Không kết nối được " + String(TELEGRAM_API_HOST) + " (mạng chặn hoặc mất mạng)";
+  else if (code == 401 && !desc.length()) desc = "Sai bot token";
+  if (code >= 200 && code < 300) desc = "";
+  else logln("Telegram: gui loi " + String(code) + (desc.length() ? " - " + desc : String("")));
+
+  bool changed = code != tgLastCode || desc != tgLastErr;
+  tgLastCode = code;
+  tgLastErr  = desc;
+  if (changed || m.kind == TG_TEST) tgWriteStatus();
+  // Giu ket noi keep-alive: pollTelegram() hoi moi 3s, mo TLS lai moi lan mat 1-2s
+}
+
+// (task mang) Tai cau hinh Telegram tu dashboard; Firebase chua co -> day cau hinh dang dung len.
+void syncTelegramFromCloud() {
+  static double lastTestAt = -1;
+  static bool statusSent = false;
+
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/telegram.json?auth=" + String(firebaseAuth));
+  http.setTimeout(5000);
+  int code = http.GET();
+  String body = (code == 200) ? http.getString() : "";
+  http.end();
+  if (code != 200) return;
+  body.trim();
+
+  if (!statusSent) { statusSent = true; tgWriteStatus(); }   // dashboard biet firmware co token chua
+
+  LOCK(); bool on = tgOn; uint8_t mask = tgMask; UNLOCK();
+  if (body == "null" || body.length() == 0) {
+    String p = "{\"enabled\":" + String(on ? "true" : "false") + ",\"token\":\"\",\"chatId\":\"\",\"events\":{" +
+               "\"attend\":"     + String(mask & TG_ATTEND  ? "true" : "false") +
+               ",\"wrongClass\":" + String(mask & TG_WRONG   ? "true" : "false") +
+               ",\"invalid\":"    + String(mask & TG_INVALID ? "true" : "false") +
+               ",\"env\":"        + String(mask & TG_ENV     ? "true" : "false") +
+               ",\"device\":"     + String(mask & TG_DEVICE  ? "true" : "false") + "}}";
+    HTTPClient& put = fbBegin("https://" + String(firebaseHost) + "/telegram.json?auth=" + String(firebaseAuth));
+    put.addHeader("Content-Type", "application/json");
+    put.setTimeout(5000);
+    put.PUT(p);
+    put.end();
+    lastTestAt = 0;
+    return;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return;
+  bool    nOn  = doc["enabled"] | on;
+  String  nTok = doc["token"]  | "";
+  String  nChat = doc["chatId"].is<long long>() ? String((long long)doc["chatId"].as<long long>())
+                                                : String((const char*)(doc["chatId"] | ""));
+  nTok.trim();
+  nChat.trim();
+  JsonVariant e = doc["events"];
+  uint8_t nMask = 0;
+  if (e["attend"]     | true) nMask |= TG_ATTEND;
+  if (e["wrongClass"] | true) nMask |= TG_WRONG;
+  if (e["invalid"]    | true) nMask |= TG_INVALID;
+  if (e["env"]        | true) nMask |= TG_ENV;
+  if (e["device"]     | true) nMask |= TG_DEVICE;
+  double testAt = doc["testAt"] | 0.0;
+
+  LOCK();
+  bool changed = nOn != tgOn || nTok != tgToken || nChat != tgChat || nMask != tgMask;
+  if (changed) {
+    if (nTok != tgToken) tgOffset = 0;            // bot khac -> dem lai update_id
+    tgOn = nOn; tgToken = nTok; tgChat = nChat; tgMask = nMask;
+    prefs.putBool("tgon", nOn);
+    prefs.putString("tgtok", nTok);
+    prefs.putString("tgchat", nChat);
+    prefs.putUChar("tgmask", nMask);
+  }
+  bool ready = tgEffToken().length() && tgEffChat().length();
+  UNLOCK();
+  if (changed) logln(String("Dashboard: Telegram ") + (nOn ? "BAT" : "TAT") + (ready ? "" : " (chua co token / chat ID)"));
+
+  // Lan doc dau chi ghi nho (khoi dong lai khong gui tin thu bat ngo)
+  if (lastTestAt >= 0 && testAt != lastTestAt) {
+    String msg = "🔔 <b>Tin nhắn thử</b> từ máy điểm danh\n"
+                 "📶 " + htmlEscape(WiFi.SSID()) + " · " + WiFi.localIP().toString() + "\n"
+                 "🕒 " + fmtEpoch(currentEpoch()) + "\n"
+                 "Gửi /start để xem các lệnh của bot.";
+    if (!tgNotify(TG_TEST, msg)) {
+      tgLastCode = 0;
+      tgLastErr = "Chưa có bot token hoặc chat ID";
+      tgWriteStatus();
+    }
+  }
+  lastTestAt = testAt;
+}
+
+// ---------- Lenh cua bot (tham khao Bai1_MultiLED_Telegram) ----------
+String tgHelpText() {
+  return "🤖 <b>Bot máy điểm danh RFID</b>\n"
+         "/status – trạng thái máy, WiFi, hàng đợi\n"
+         "/homnay – sinh viên đã điểm danh hôm nay\n"
+         "/vang – sinh viên chưa điểm danh\n"
+         "/moitruong – nhiệt độ, độ ẩm phòng học\n"
+         "/id – xem chat ID của cuộc trò chuyện này";
+}
+
+// Goi khi da LOCK(): SV co thuoc lop dang diem danh khong (khong chon lop = tat ca)
+bool tgInSession(const String& key) {
+  return !sessionClass.length() || classOfStudent(key) == sessionClass;
+}
+
+String tgCmdStatus() {
+  LOCK();
+  String s = "📟 <b>Trạng thái máy điểm danh</b>\n";
+  s += "📶 WiFi: " + htmlEscape(WiFi.SSID()) + " · " + WiFi.localIP().toString() + " · " + String(WiFi.RSSI()) + " dBm\n";
+  s += "🏷 Đầu đọc RFID: " + String(rfidOk ? "OK" : "LỖI – kiểm tra dây") + "\n";
+  s += "🏫 Lớp đang điểm danh: " + (sessionClass.length() ? htmlEscape(sessionClassName.length() ? sessionClassName : sessionClass)
+                                                          : String("không giới hạn")) + "\n";
+  s += "👥 Đã điểm danh: " + String(attendedCount) + " / " + String(rosterCount) + " SV\n";
+  s += "📤 Chờ gửi Firebase: " + String(pendingCount) + "\n";
+  s += "⏱ Chạy được: " + String(millis() / 60000) + " phút\n";
+  s += "🕒 " + fmtEpoch(currentEpoch());
+  UNLOCK();
+  return s;
+}
+
+String tgCmdList(bool present) {
+  LOCK();
+  String s = present ? "✅ <b>Đã điểm danh hôm nay</b>" : "⛔ <b>Chưa điểm danh</b>";
+  if (sessionClass.length()) s += " – lớp " + htmlEscape(sessionClassName.length() ? sessionClassName : sessionClass);
+  s += "\n";
+  int n = 0, total = 0;
+  for (int i = 0; i < rosterCount; i++) {
+    if (!tgInSession(roster[i].uid)) continue;
+    total++;
+    if (alreadyAttended(roster[i].uid) != present) continue;
+    n++;
+    if (s.length() < 3500) s += String(n) + ". " + htmlEscape(roster[i].name) + "\n";   // Telegram toi da 4096 ky tu
+  }
+  UNLOCK();
+  if (n == 0) s += present ? "(chưa có ai)\n" : "(đủ cả lớp 🎉)\n";
+  s += "Tổng: " + String(n) + " / " + String(total) + " SV";
+  return s;
+}
+
+String tgCmdEnv() {
+  LOCK(); EnvConfig c = envCfg; UNLOCK();
+  if (!dhtOk) return "🛠 Cảm biến DHT22 đang lỗi – chưa có số liệu.";
+  String s = "🌡 <b>Môi trường phòng học</b>\n";
+  s += "Nhiệt độ: " + floatOrNull(temperature) + " °C" + (tState > 0 ? " 🔥 quá nóng" : tState < 0 ? " ❄️ quá lạnh" : "") + "\n";
+  s += "Độ ẩm: " + floatOrNull(humidity) + " %" + (hState > 0 ? " 💦 quá cao" : hState < 0 ? " 🏜 quá thấp" : "") + "\n";
+  s += "Cảm nhận: " + floatOrNull(heatIndex) + " °C\n";
+  s += "Ngưỡng: " + String(c.tMin, 1) + "–" + String(c.tMax, 1) + " °C, " + String(c.hMin, 0) + "–" + String(c.hMax, 0) + " %";
+  return s;
+}
+
+// (task mang) Dang ky menu lenh "/" cua Telegram (1 lan moi lan khoi dong / doi token)
+void tgSetCommands(const String& token) {
+  String p = "{\"commands\":["
+             "{\"command\":\"start\",\"description\":\"Huong dan su dung\"},"
+             "{\"command\":\"status\",\"description\":\"Trang thai may diem danh\"},"
+             "{\"command\":\"homnay\",\"description\":\"Sinh vien da diem danh hom nay\"},"
+             "{\"command\":\"vang\",\"description\":\"Sinh vien chua diem danh\"},"
+             "{\"command\":\"moitruong\",\"description\":\"Nhiet do, do am phong hoc\"},"
+             "{\"command\":\"id\",\"description\":\"Xem chat ID\"}]}";
+  String resp;
+  int code = tgApi(token, "setMyCommands", p, resp);
+  logln("Telegram: dang ky menu lenh -> " + String(code));
+}
+
+// (task mang) Hoi lenh moi gui toi bot. Chi tra loi dung chat ID da cau hinh.
+void pollTelegram() {
+  static String cmdsFor = "";               // token da dang ky menu lenh
+  LOCK();
+  String token = tgEffToken(), chat = tgEffChat();
+  long offset = tgOffset;
+  UNLOCK();
+  if (!token.length() || !chat.length() || tgIsDown()) return;
+
+  if (cmdsFor != token) { cmdsFor = token; tgSetCommands(token); }
+
+  String resp;
+  String p = "{\"offset\":" + String(offset) + ",\"limit\":5,\"timeout\":0,\"allowed_updates\":[\"message\"]}";
+  int code = tgApi(token, "getUpdates", p, resp);
+  if (code != 200) return;                  // loi da duoc flushTelegram() bao len dashboard
+
+  JsonDocument doc;
+  if (deserializeJson(doc, resp) || !(doc["ok"] | false)) return;
+  time_t now = currentEpoch();
+
+  for (JsonVariant u : doc["result"].as<JsonArray>()) {
+    long id = u["update_id"] | 0L;
+    if (id >= offset) offset = id + 1;
+    JsonVariant msg = u["message"];
+    if (msg.isNull()) continue;
+    String from = msg["chat"]["id"].is<long long>() ? String((long long)msg["chat"]["id"].as<long long>()) : String("");
+    String text = msg["text"] | "";
+    long   date = msg["date"] | 0L;
+    text.trim();
+    int at = text.indexOf('@');             // "/status@ten_bot" trong nhom
+    if (at > 0) text = text.substring(0, at);
+    text.toLowerCase();
+    if (!from.length() || !text.startsWith("/")) continue;
+    if (now > 0 && date > 0 && now - date > 120) continue;   // lenh cu gui luc board tat -> bo qua
+
+    logln("Telegram: lenh " + text + " tu chat " + from);
+    if (text == "/id") { tgNotify(TG_TEST, "🆔 Chat ID: <code>" + from + "</code>", from); continue; }
+    if (from != chat) {
+      tgNotify(TG_TEST, "⛔ Bạn không có quyền dùng bot này.\nChat ID của bạn: <code>" + from +
+                        "</code>\n(nhập vào dashboard nếu muốn nhận thông báo)", from);
+      continue;
+    }
+    if      (text == "/status")    tgNotify(TG_TEST, tgCmdStatus());
+    else if (text == "/homnay")    tgNotify(TG_TEST, tgCmdList(true));
+    else if (text == "/vang")      tgNotify(TG_TEST, tgCmdList(false));
+    else if (text == "/moitruong") tgNotify(TG_TEST, tgCmdEnv());
+    else                           tgNotify(TG_TEST, tgHelpText());
+  }
+
+  LOCK(); if (tgEffToken() == token) tgOffset = offset; UNLOCK();
+}
+
 void logln(const String& s) {
   Serial.print(s + "\r\n");
 }
@@ -1822,6 +2289,10 @@ void checkSerialCommand() {
     else if (line == "RFID")   rfidDiag();
     else if (line == "RSTTEST") rstTest();
     else if (line == "BUZTEST") buzzerTest();
+    else if (line == "TGTEST") {
+      if (!tgNotify(TG_TEST, "🔔 <b>Tin nhắn thử</b> từ máy điểm danh (lệnh Serial TGTEST)"))
+        logln("Telegram: chua cau hinh token / chat ID, hoac dang tat");
+    }
     else if (line.startsWith("BUZVOL ")) {
       int v = line.substring(7).toInt();
       if (v >= 0 && v <= 100) {
@@ -1953,7 +2424,25 @@ void pushEnvEvent(const char* kind, bool start) {
     envEventCount = ENV_EVT_SIZE - 1;
   }
   envEvents[envEventCount++] = e;
+  EnvConfig c = envCfg;
   UNLOCK();
+
+  String k = kind, msg;
+  String tRange = "(ngưỡng " + String(c.tMin, 1) + "–" + String(c.tMax, 1) + " °C)";
+  String hRange = "(ngưỡng " + String(c.hMin, 0) + "–" + String(c.hMax, 0) + " %)";
+  if (k == "sensor") {
+    msg = start ? "🛠 <b>Lỗi cảm biến DHT22</b>\nKhông đọc được nhiệt độ/độ ẩm — kiểm tra dây DATA (G13) và nguồn."
+                : "✅ <b>Cảm biến DHT22 hoạt động lại</b>";
+  } else if (k == "hot" || k == "cold") {
+    if (start) msg = String(k == "hot" ? "🔥 <b>Phòng quá nóng</b>" : "❄️ <b>Phòng quá lạnh</b>") +
+                     "\n🌡 " + floatOrNull(e.t) + " °C " + tRange;
+    else       msg = "✅ <b>Nhiệt độ đã về mức bình thường</b>\n🌡 " + floatOrNull(e.t) + " °C";
+  } else {
+    if (start) msg = String(k == "humid" ? "💦 <b>Độ ẩm quá cao</b>" : "🏜 <b>Độ ẩm quá thấp</b>") +
+                     "\n💧 " + floatOrNull(e.h) + " % " + hRange;
+    else       msg = "✅ <b>Độ ẩm đã về mức bình thường</b>\n💧 " + floatOrNull(e.h) + " %";
+  }
+  tgNotify(TG_ENV, msg + "\n🕒 " + fmtEpoch(e.at));
 }
 
 void loadEnvConfig() {
