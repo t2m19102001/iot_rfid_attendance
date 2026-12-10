@@ -162,12 +162,13 @@
   .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
   .org .card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
   .org .card h3 .cnt { color: var(--faint); font-weight: 500; font-size: 12.5px; }
-  .org ul { list-style: none; margin: 0 0 12px; padding: 0; max-height: 240px; overflow: auto; }
+  .org ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 240px; overflow: auto; }
   .org li { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
   .org li .meta { color: var(--faint); font-size: 12px; }
   .org li .grow { flex: 1; }
-  .org .add { display: flex; gap: 6px; flex-wrap: wrap; }
-  .org .add input, .org .add select { flex: 1 1 120px; min-width: 0; }
+  .org .add { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .org .add input, .org .add select { flex: 1 1 0; min-width: 0; }
+  .org .add button { flex: none; }
 
   /* bieu do theo gio */
   .chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
@@ -472,29 +473,29 @@
     <div class="org">
       <div>
         <h3 style="font-size:14px;margin:0 0 8px">Khu <span class="hint" id="areaCnt"></span></h3>
-        <ul id="areaList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
         <div class="add">
           <input id="areaName" placeholder="Tên khu, VD: Khu A">
           <button class="primary" id="areaAddBtn">Thêm</button>
         </div>
+        <ul id="areaList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
       </div>
       <div>
         <h3 style="font-size:14px;margin:0 0 8px">Khoa <span class="hint" id="facCnt"></span></h3>
-        <ul id="facList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
         <div class="add">
           <input id="facName" placeholder="Tên khoa, VD: CNTT">
           <select id="facArea"></select>
           <button class="primary" id="facAddBtn">Thêm</button>
         </div>
+        <ul id="facList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
       </div>
       <div>
         <h3 style="font-size:14px;margin:0 0 8px">Lớp <span class="hint" id="classCnt"></span></h3>
-        <ul id="classList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
         <div class="add">
           <input id="className" placeholder="Tên lớp, VD: DHTH17A">
           <select id="classFac"></select>
           <button class="primary" id="classAddBtn">Thêm</button>
         </div>
+        <ul id="classList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
       </div>
     </div>
   </div>
