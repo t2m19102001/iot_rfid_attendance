@@ -6,11 +6,13 @@
 <title>Quản lý điểm danh RFID — ESP32</title>
 <style>
   :root {
-    --bg: #f4f6f9; --surface: #fff; --line: #e6e9ef; --line2: #f0f2f5;
-    --text: #1d2433; --muted: #6b7385; --faint: #9aa1b0;
-    --brand: #2563eb; --brand-d: #1d4fd8; --brand-soft: #eef3ff;
+    /* Bo mau he thong: xanh duong / xanh than / trang */
+    --navy: #0b2545; --navy-2: #13315c; --navy-3: #1d3f72;
+    --bg: #f2f6fb; --surface: #fff; --line: #dfe7f1; --line2: #edf2f8;
+    --text: #0b2545; --muted: #5b6b82; --faint: #8f9bb0;
+    --brand: #1565d8; --brand-d: #0f50b0; --brand-l: #4c8ef0; --brand-soft: #e8f0fc;
     --ok: #16a34a; --ok-soft: #ecfdf3; --bad: #dc2626; --bad-soft: #fef2f2; --warn: #d97706; --warn-soft: #fff7ed;
-    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+    --radius: 14px; --shadow: 0 1px 2px rgba(11,37,69,.05), 0 2px 6px rgba(11,37,69,.06);
   }
   * { box-sizing: border-box; }
   body {
@@ -21,30 +23,30 @@
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px 56px; }
 
   /* ---------- Thanh tren cung ---------- */
-  .top { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.92); backdrop-filter: saturate(180%) blur(8px);
-         border-bottom: 1px solid var(--line); }
+  .top { position: sticky; top: 0; z-index: 20; background: var(--navy);
+         color: #fff; box-shadow: 0 2px 10px rgba(11,37,69,.25); }
   .top-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px 0; }
   .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #7c3aed);
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand); box-shadow: 0 0 0 2px rgba(255,255,255,.15);
           display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; }
   h1 { font-size: 17px; margin: 0; line-height: 1.2; }
-  .sub { color: var(--muted); margin: 0; font-size: 12.5px; }
+  .sub { color: #a9bbd6; margin: 0; font-size: 12.5px; }
   .chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
-  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--bg);
-          border: 1px solid var(--line); font-size: 12.5px; color: #3a4252; max-width: 420px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.08);
+          border: 1px solid rgba(255,255,255,.14); font-size: 12.5px; color: #dbe6f5; max-width: 420px; }
   .chip .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #b8bfcc; flex: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #7f93b3; flex: none; }
   .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
   .dot.err { background: var(--bad); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
-  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #3a4252; cursor: pointer; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: inherit; cursor: pointer; }
   .toggle input { width: auto; margin: 0; accent-color: var(--brand); }
 
   .tabs { display: flex; gap: 2px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs button { border: none; background: none; border-radius: 0; padding: 10px 14px; font-weight: 600; color: var(--muted);
-                 border-bottom: 2px solid transparent; white-space: nowrap; }
-  .tabs button:hover { color: var(--text); background: none; }
-  .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+  .tabs button { border: none; background: none; border-radius: 0; padding: 10px 14px; font-weight: 600; color: #a9bbd6;
+                 border-bottom: 3px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: #fff; background: none; }
+  .tabs button.on { color: #fff; border-bottom-color: var(--brand-l); }
   .tabs .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--bad);
                  color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 
@@ -67,19 +69,19 @@
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
   .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; box-shadow: var(--shadow);
           position: relative; overflow: hidden; }
-  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: #cbd2dc; }
-  .stat.blue::before { background: var(--brand); } .stat.green::before { background: var(--ok); } .stat.red::before { background: var(--bad); }
+  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--navy-3); }
+  .stat.blue::before { background: var(--brand); } .stat.green::before { background: var(--navy); } .stat.red::before { background: var(--bad); }
   .stat .label { font-size: 12px; color: var(--muted); font-weight: 600; }
   .stat .value { font-size: 28px; font-weight: 800; line-height: 1.15; margin-top: 4px; letter-spacing: -.01em; }
   .stat .hint { font-size: 12px; color: var(--faint); margin-top: 2px; }
-  .stat.green .value { color: var(--ok); } .stat.red .value { color: var(--bad); } .stat.blue .value { color: var(--brand); }
+  .stat.green .value { color: var(--navy); } .stat.red .value { color: var(--bad); } .stat.blue .value { color: var(--brand); }
 
   /* ---------- Bang ---------- */
   table { width: 100%; border-collapse: collapse; background: var(--surface); }
   th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
-  th { background: #f8f9fb; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+  th { background: #f4f7fc; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
   tr:last-child td { border-bottom: none; }
-  tbody tr:hover td { background: #fafbfd; }
+  tbody tr:hover td { background: #f7faff; }
   td.mono, th.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
   td.num, th.num { text-align: right; }
   .empty { text-align: center; color: var(--faint); padding: 28px 14px; }
@@ -93,15 +95,15 @@
   .pill.ok { background: var(--ok-soft); color: #15803d; }
   .pill.no { background: var(--bad-soft); color: #b91c1c; }
   .pill.warn { background: var(--warn-soft); color: #c2410c; }
-  .pill.off { background: #f1f3f6; color: #4b5363; }
+  .pill.off { background: #eef2f8; color: var(--muted); }
   .scope { font-size: 12px; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 10px; display: inline-block; font-weight: 600; }
 
   /* ---------- Nut / o nhap ---------- */
   button {
     font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 9px;
-    border: 1px solid #d5dae3; background: #fff; color: var(--text); cursor: pointer; transition: background .12s, border-color .12s;
+    border: 1px solid #cfd9e7; background: #fff; color: var(--navy); cursor: pointer; transition: background .12s, border-color .12s;
   }
-  button:hover { background: #f5f7fa; }
+  button:hover { background: var(--brand-soft); }
   button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   button.primary:hover { background: var(--brand-d); }
   button.danger { color: var(--bad); border-color: #f5c2c2; }
@@ -111,10 +113,15 @@
   button[data-del-rec], button[data-del-stu], button[data-del-alert] { color: var(--bad); }
   button:disabled { opacity: .45; cursor: default; }
   button.sm { padding: 5px 10px; font-size: 12.5px; }
+  .top button { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); color: #fff; }
+  .top button:hover { background: rgba(255,255,255,.18); }
+  .top .tabs button { background: none; color: #a9bbd6; border-color: transparent; }
+  .top .tabs button:hover { background: none; color: #fff; }
+  .top .tabs button.on { color: #fff; border-bottom-color: var(--brand-l); }
 
   input, select {
     font: inherit; font-size: 13.5px; padding: 8px 11px; border-radius: 9px;
-    border: 1px solid #d5dae3; background: #fff; color: var(--text);
+    border: 1px solid #cfd9e7; background: #fff; color: var(--text);
   }
   input:focus, select:focus { outline: 3px solid rgba(37,99,235,.15); outline-offset: 0; border-color: #7aa2f7; }
   label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
@@ -165,9 +172,9 @@
   /* bieu do theo gio */
   .chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
   .chart .col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-  .chart .bar { width: 100%; background: linear-gradient(180deg, #5b8def, var(--brand)); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .chart .bar { width: 100%; background: var(--brand); border-radius: 4px 4px 0 0; min-height: 2px; }
   .chart .bar.zero { background: #e9edf3; }
-  .chart .cnt { font-size: 11px; color: #3a4252; font-weight: 700; height: 16px; }
+  .chart .cnt { font-size: 11px; color: var(--navy-2); font-weight: 700; height: 16px; }
   .chart .hr { font-size: 10.5px; color: var(--faint); }
 
   /* moi truong phong hoc */
@@ -176,7 +183,7 @@
   .envnow .big { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
   .envnow .lbl { font-size: 12px; color: var(--muted); }
   .envnow .mid { font-size: 24px; font-weight: 700; line-height: 1.1; }
-  .advice { font-size: 13px; color: #3a4252; margin: 8px 0 0; padding-left: 18px; }
+  .advice { font-size: 13px; color: var(--navy-2); margin: 8px 0 0; padding-left: 18px; }
   .envbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
   .seg { display: inline-flex; background: #f1f3f6; border-radius: 9px; padding: 3px; gap: 2px; }
   .seg button { border: none; border-radius: 7px; padding: 5px 12px; background: none; color: var(--muted); }
@@ -186,10 +193,10 @@
   .echart { position: relative; height: 170px; }
   .echart svg { display: block; width: 100%; height: 100%; overflow: visible; }
   .echart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .tip { position: absolute; pointer-events: none; background: #1d2433; color: #fff; font-size: 12px; line-height: 1.4;
+  .tip { position: absolute; pointer-events: none; background: var(--navy); color: #fff; font-size: 12px; line-height: 1.4;
          padding: 6px 9px; border-radius: 7px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
 
-  .guide { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: #3a4252; }
+  .guide { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--navy-2); }
 
   /* ---------- Dien thoai ---------- */
   @media (max-width: 640px) {
@@ -278,7 +285,7 @@
 <!-- ================= TONG QUAN ================= -->
 <section class="tab" data-tab="overview">
   <div class="card sess-card" id="sessionCard">
-    <div class="sess-ico">🎯</div>
+    <div class="sess-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
     <div class="sess-main">
       <label class="f" for="sessClass">Lớp đang điểm danh</label>
       <div class="sess">
