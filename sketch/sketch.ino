@@ -1356,6 +1356,10 @@ void sendHeartbeat() {
   payload += "\"rssi\":" + String(WiFi.RSSI()) + ",";
   payload += "\"temperature\":" + floatOrNull(temperature) + ",";
   payload += "\"humidity\":" + floatOrNull(humidity) + ",";
+  payload += "\"heatIndex\":" + floatOrNull(heatIndex) + ",";
+  payload += "\"dhtOk\":" + String(dhtOk ? "true" : "false") + ",";
+  payload += "\"tState\":" + String(tState) + ",";
+  payload += "\"hState\":" + String(hState) + ",";
   payload += "\"pending\":" + String(pendingCount) + ",";
   payload += "\"enroll\":" + String(enrollMode ? "true" : "false");
   payload += "}";
@@ -1511,13 +1515,26 @@ void showEnrollScreen() {
 void showSensorScreen() {
   lcd->clear();
   lcd->setCursor(0, 0);
-  lcd->print("Nhiet do: ");
-  lcd->print(isnan(temperature) ? "--" : String(temperature, 1));
-  lcd->print(" C");
+  if (!dhtOk) {
+    lcd->print("CAM BIEN DHT22");
+    lcd->setCursor(0, 1);
+    lcd->print(dhtErr ? "LOI-kiem tra day" : "Dang doc...");
+    return;
+  }
+
+  char buf[17];
+  snprintf(buf, sizeof(buf), "T:%.1fC H:%.0f%%", temperature, humidity);
+  lcd->print(buf);
+
   lcd->setCursor(0, 1);
-  lcd->print("Do am: ");
-  lcd->print(isnan(humidity) ? "--" : String(humidity, 1));
-  lcd->print(" %");
+  if      (tState ==  1) lcd->print("!! QUA NONG !!");
+  else if (tState == -1) lcd->print("!! QUA LANH !!");
+  else if (hState ==  1) lcd->print("!! DO AM CAO !!");
+  else if (hState == -1) lcd->print("!!KHONG KHI KHO");
+  else {
+    snprintf(buf, sizeof(buf), "Cam nhan: %.1fC", isnan(heatIndex) ? temperature : heatIndex);
+    lcd->print(buf);
+  }
 }
 
 // ====================================================================
@@ -1549,6 +1566,10 @@ void emitStatus() {
   s += ",\"enroll\":" + String(enrollMode ? "true" : "false");
   s += ",\"bzlow\":" + String(buzzerLow ? "true" : "false");
   s += ",\"rfidResets\":" + String(rfidResets);
+  s += ",\"temp\":" + floatOrNull(temperature);
+  s += ",\"hum\":" + floatOrNull(humidity);
+  s += ",\"dhtOk\":" + String(dhtOk ? "true" : "false");
+  s += ",\"envCfg\":" + envConfigJson(envCfg);
   s += ",\"host\":\"" + String(firebaseHost) + "\"";
   s += ",\"roster\":[";
   for (int i = 0; i < rosterCount; i++) {
@@ -1596,10 +1617,250 @@ void checkSerialCommand() {
 void readDHT() {
   float h = dht.readHumidity();
   float t = dht.readTemperature();
-  if (!isnan(h) && !isnan(t)) {
+  // DHT22 do duoc -40..80 C, 0..100 %; ngoai khoang = doc sai (nhieu day)
+  bool valid = !isnan(h) && !isnan(t) && h >= 0 && h <= 100 && t >= -40 && t <= 80;
+
+  if (valid) {
+    dhtFails = 0;
     humidity = h;
     temperature = t;
+    heatIndex = dht.computeHeatIndex(t, h, false);
+    dhtOk = true;
+    if (dhtErr) {
+      dhtErr = false;
+      logln("DHT22: doc lai duoc");
+      pushEnvEvent("sensor", false);
+    }
+    return;
   }
+
+  if (++dhtFails < DHT_FAIL_LIMIT) return;     // hong 1-2 lan le te: giu so cu
+  // Hong lien tiep -> KHONG dung so cu nua (tranh ghi so lieu gia vao ban diem danh)
+  dhtOk = false;
+  temperature = humidity = heatIndex = NAN;
+  if (!dhtErr) {
+    dhtErr = true;
+    logln("DHT22: KHONG doc duoc - kiem tra day DATA (G13), nguon va dien tro 4.7k");
+    pushEnvEvent("sensor", true);
+  }
+}
+
+// ====================================================================
+//  MOI TRUONG: NGUONG, CANH BAO, LICH SU
+// ====================================================================
+// Muc moi: -1 duoi nguong, 0 binh thuong, 1 tren nguong. Co tre (hyst) de
+// gia tri dao dong quanh nguong khong lam canh bao bat/tat lien tuc.
+int levelState(int cur, float v, float lo, float hi, float hyst) {
+  if (isnan(v)) return 0;
+  if (v > hi) return 1;
+  if (v < lo) return -1;
+  if (cur ==  1 && v > hi - hyst) return 1;
+  if (cur == -1 && v < lo + hyst) return -1;
+  return 0;
+}
+
+// (loop) Sau moi lan doc DHT: so voi nguong, bao dong khi vua vuot nguong
+void evaluateEnv() {
+  LOCK(); EnvConfig c = envCfg; UNLOCK();
+
+  int nt = dhtOk ? levelState(tState, temperature, c.tMin, c.tMax, T_HYST) : 0;
+  int nh = dhtOk ? levelState(hState, humidity,    c.hMin, c.hMax, H_HYST) : 0;
+  bool newAlert = false;
+
+  if (nt != tState) {
+    if (tState) pushEnvEvent(tState > 0 ? "hot" : "cold", false);
+    if (nt)   { pushEnvEvent(nt > 0 ? "hot" : "cold", true); newAlert = true; }
+    tState = nt;
+  }
+  if (nh != hState) {
+    if (hState) pushEnvEvent(hState > 0 ? "humid" : "dry", false);
+    if (nh)   { pushEnvEvent(nh > 0 ? "humid" : "dry", true); newAlert = true; }
+    hState = nh;
+  }
+  if (dhtErr && dhtFails == DHT_FAIL_LIMIT) newAlert = true;   // vua bao loi cam bien
+
+  if (newAlert) {
+    logln("CANH BAO moi truong: T=" + floatOrNull(temperature) + "C H=" + floatOrNull(humidity) + "%");
+    ev("{\"t\":\"env\",\"temp\":" + floatOrNull(temperature) + ",\"hum\":" + floatOrNull(humidity) +
+       ",\"tState\":" + String(tState) + ",\"hState\":" + String(hState) +
+       ",\"dhtOk\":" + String(dhtOk ? "true" : "false") + "}");
+    if (c.alarm && !holdUntil) beep(3, 80);
+    // Dang o man hinh cho -> hien ngay man hinh canh bao
+    if (!enrollMode && !holdUntil) {
+      showingSensorScreen = true;
+      lastScreenSwitch = millis();
+      showSensorScreen();
+    }
+  } else if (showingSensorScreen && !enrollMode && !holdUntil) {
+    showSensorScreen();      // cap nhat so lieu tren man hinh dang hien
+  }
+}
+
+bool envAlarmActive() {
+  LOCK(); bool alarm = envCfg.alarm; UNLOCK();
+  return alarm && (tState != 0 || hState != 0 || dhtErr);
+}
+
+void pushEnvEvent(const char* kind, bool start) {
+  EnvEvent e = { kind, start, temperature, humidity, currentEpoch() };
+  LOCK();
+  if (envEventCount >= ENV_EVT_SIZE) {          // day: bo su kien cu nhat
+    for (int i = 1; i < ENV_EVT_SIZE; i++) envEvents[i - 1] = envEvents[i];
+    envEventCount = ENV_EVT_SIZE - 1;
+  }
+  envEvents[envEventCount++] = e;
+  UNLOCK();
+}
+
+void loadEnvConfig() {
+  envCfg.tMin  = prefs.getFloat("tMin", envCfg.tMin);
+  envCfg.tMax  = prefs.getFloat("tMax", envCfg.tMax);
+  envCfg.hMin  = prefs.getFloat("hMin", envCfg.hMin);
+  envCfg.hMax  = prefs.getFloat("hMax", envCfg.hMax);
+  envCfg.alarm = prefs.getBool("envAlarm", envCfg.alarm);
+}
+
+String envConfigJson(const EnvConfig& c) {
+  return "{\"tMin\":" + String(c.tMin, 1) + ",\"tMax\":" + String(c.tMax, 1) +
+         ",\"hMin\":" + String(c.hMin, 1) + ",\"hMax\":" + String(c.hMax, 1) +
+         ",\"alarm\":" + String(c.alarm ? "true" : "false") + "}";
+}
+
+// (task mang) Tai nguong tu dashboard. Firebase chua co -> day nguong dang dung len.
+void syncEnvConfig() {
+  HTTPClient http;
+  http.begin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
+  http.setTimeout(5000);
+  int code = http.GET();
+  String body = (code == 200) ? http.getString() : "";
+  http.end();
+  if (code != 200) return;
+  body.trim();
+
+  LOCK(); EnvConfig cur = envCfg; UNLOCK();
+
+  if (body == "null" || body.length() == 0) {
+    HTTPClient put;
+    put.begin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
+    put.addHeader("Content-Type", "application/json");
+    put.setTimeout(5000);
+    put.PUT(envConfigJson(cur));
+    put.end();
+    return;
+  }
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return;
+  EnvConfig n;
+  n.tMin  = doc["tMin"]  | cur.tMin;
+  n.tMax  = doc["tMax"]  | cur.tMax;
+  n.hMin  = doc["hMin"]  | cur.hMin;
+  n.hMax  = doc["hMax"]  | cur.hMax;
+  n.alarm = doc["alarm"] | cur.alarm;
+  if (!(n.tMin < n.tMax) || !(n.hMin < n.hMax)) return;      // nguong vo ly -> bo qua
+
+  if (n.tMin == cur.tMin && n.tMax == cur.tMax && n.hMin == cur.hMin &&
+      n.hMax == cur.hMax && n.alarm == cur.alarm) return;
+
+  LOCK();
+  envCfg = n;
+  prefs.putFloat("tMin", n.tMin);
+  prefs.putFloat("tMax", n.tMax);
+  prefs.putFloat("hMin", n.hMin);
+  prefs.putFloat("hMax", n.hMax);
+  prefs.putBool("envAlarm", n.alarm);
+  UNLOCK();
+  logln("Nguong moi tu dashboard: " + envConfigJson(n));
+}
+
+// (task mang) Gui cac su kien canh bao dang cho len "envAlerts"
+void flushEnvEvents() {
+  static unsigned long lastFailAt = 0;
+  if (lastFailAt && millis() - lastFailAt < 5000) return;
+
+  while (true) {
+    LOCK();
+    if (envEventCount == 0) { UNLOCK(); return; }
+    EnvEvent e = envEvents[0];
+    UNLOCK();
+
+    String payload = "{\"kind\":\"" + String(e.kind) + "\",";
+    payload += "\"state\":\"" + String(e.start ? "start" : "end") + "\",";
+    payload += "\"t\":" + floatOrNull(e.t) + ",\"h\":" + floatOrNull(e.h) + ",";
+    payload += "\"ts\":" + (e.at > 0 ? epochMillisString(e.at) : String("{\".sv\":\"timestamp\"}")) + "}";
+
+    HTTPClient http;
+    http.begin("https://" + String(firebaseHost) + "/envAlerts.json?auth=" + String(firebaseAuth));
+    http.addHeader("Content-Type", "application/json");
+    http.setTimeout(5000);
+    int code = http.POST(payload);
+    http.end();
+    if (code < 200 || code >= 300) { lastFailAt = millis(); return; }
+    lastFailAt = 0;
+
+    LOCK();
+    // So sanh ca thoi diem: trong luc gui, hang doi co the da bi day va dich di
+    if (envEventCount > 0 && envEvents[0].kind == e.kind && envEvents[0].at == e.at &&
+        envEvents[0].start == e.start) {
+      for (int i = 1; i < envEventCount; i++) envEvents[i - 1] = envEvents[i];
+      envEventCount--;
+    }
+    UNLOCK();
+  }
+}
+
+// (task mang) Luu 1 diem lich su: envLog/<epoch giay> = {t, h, hi}
+// Key la so giay 10 chu so -> sap xep theo key = theo thoi gian, dashboard loc duoc.
+bool sendEnvLog() {
+  time_t now = currentEpoch();
+  if (now == 0 || !dhtOk) return false;
+  float t = temperature, h = humidity, hi = heatIndex;
+
+  HTTPClient http;
+  http.begin("https://" + String(firebaseHost) + "/envLog/" + String((unsigned long)now) +
+             ".json?auth=" + String(firebaseAuth));
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(5000);
+  int code = http.PUT("{\"t\":" + floatOrNull(t) + ",\"h\":" + floatOrNull(h) + ",\"hi\":" + floatOrNull(hi) + "}");
+  http.end();
+  return code == 200;
+}
+
+// (task mang) Xoa diem lich su cu hon ENV_KEEP_SEC (moi lan toi da 200 diem)
+void pruneEnvLog() {
+  time_t now = currentEpoch();
+  if (now == 0) return;
+  String cutoff = String((unsigned long)(now - ENV_KEEP_SEC));
+
+  HTTPClient http;
+  http.begin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth) +
+             "&orderBy=%22%24key%22&endAt=%22" + cutoff + "%22&limitToFirst=200");
+  http.setTimeout(8000);
+  int code = http.GET();
+  String body = (code == 200) ? http.getString() : "";
+  http.end();
+  if (code != 200) return;
+
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc.is<JsonObject>()) return;
+  JsonObject old = doc.as<JsonObject>();
+  if (old.size() == 0) return;
+
+  String patch = "{";
+  int n = 0;
+  for (JsonPair kv : old) {
+    if (n++) patch += ",";
+    patch += "\"" + String(kv.key().c_str()) + "\":null";
+  }
+  patch += "}";
+
+  HTTPClient del;
+  del.begin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth));
+  del.addHeader("Content-Type", "application/json");
+  del.setTimeout(8000);
+  int dcode = del.sendRequest("PATCH", patch);
+  del.end();
+  if (dcode == 200) logln("Da xoa " + String(n) + " diem lich su moi truong cu hon 7 ngay");
 }
 
 String getUIDString(MFRC522 &reader) {

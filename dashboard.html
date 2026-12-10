@@ -79,7 +79,7 @@
   details.cfg summary { cursor: pointer; font-size: 14px; color: #1971c2; padding: 4px 0; }
 
   /* khu / khoa / lop */
-  .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
   .org .card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
   .org .card h3 .cnt { color: #868e96; font-weight: 400; font-size: 13px; }
   .org ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
@@ -101,6 +101,65 @@
   .chart .bar.zero { background: #e9ecef; }
   .chart .cnt { font-size: 12px; color: #495057; font-weight: 600; height: 16px; }
   .chart .hr { font-size: 11px; color: #868e96; }
+
+  /* moi truong phong hoc */
+  .env { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+  .envh { font-size: 15px; margin: 0 0 10px; }
+  .envnow { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
+  .envnow .big { font-size: 40px; font-weight: 700; line-height: 1; }
+  .envnow .lbl { font-size: 13px; color: #868e96; }
+  .envnow .mid { font-size: 24px; font-weight: 600; line-height: 1.1; }
+  .pill.warn { background: #fff4e6; color: #d9480f; border: 1px solid #ffd8a8; }
+  .pill.off { background: #f1f3f5; color: #495057; border: 1px solid #dee2e6; }
+  .advice { font-size: 14px; color: #495057; margin: 8px 0 0; padding-left: 18px; }
+  .envbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .seg { display: inline-flex; border: 1px solid #ced4da; border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; padding: 5px 12px; }
+  .seg button + button { border-left: 1px solid #ced4da; }
+  .seg button.on { background: #1971c2; color: #fff; }
+  .ctitle { font-size: 14px; font-weight: 600; color: #212529; }
+  .ctitle span { font-weight: 400; color: #868e96; font-size: 13px; }
+  .echart { position: relative; height: 170px; }
+  .echart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .echart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .tip { position: absolute; pointer-events: none; background: #212529; color: #fff; font-size: 12px; line-height: 1.4;
+         padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
+  table.flat { border: none; border-radius: 0; }
+  table.flat th, table.flat td { font-size: 14px; padding: 7px 10px; }
+  /* bang rong -> cuon ngang trong khung, khong keo ca trang */
+  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; }
+  .tw > table { min-width: 100%; }
+  .card .tw { border-radius: 0; }
+
+  /* ---------- Dien thoai ---------- */
+  @media (max-width: 640px) {
+    body { padding: 16px 12px 48px; }
+    h1 { font-size: 21px; line-height: 1.3; }
+    .sub { margin-bottom: 16px; font-size: 14px; }
+    h2 { font-size: 17px; margin-top: 26px; }
+    .card { padding: 12px; }
+    .bar { gap: 8px; }
+    .bar .sep { display: none; }
+    .bar .status { flex: 1 1 calc(100% - 24px); font-size: 13px; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { padding: 10px 12px; }
+    .stat .label { font-size: 11px; }
+    .stat .value { font-size: 24px; }
+    .stat .hint { font-size: 12px; }
+    .row > div { flex-basis: 140px; }
+    .filters > div { flex-basis: 100%; }
+    th, td { padding: 8px 10px; font-size: 14px; white-space: nowrap; }
+    td select { max-width: 160px; }
+    .envnow { gap: 16px; }
+    .envnow .big { font-size: 32px; }
+    .envnow .mid { font-size: 20px; }
+    #envSummary { flex-basis: 100%; font-size: 12px; }
+    .echart { height: 150px; }
+    .chart { gap: 2px; }
+    .chart .cnt { font-size: 10px; }
+    .chart .hr { font-size: 9px; }
+    .chart .col:nth-child(even) .hr { visibility: hidden; }
+  }
 </style>
 </head>
 <body>
@@ -165,8 +224,56 @@
 
 <div class="stats" id="stats"></div>
 
+<h2>Môi trường phòng học</h2>
+<div class="env">
+  <div class="card" id="envNow"></div>
+  <div class="card">
+    <h3 class="envh">Ngưỡng cảnh báo</h3>
+    <div class="row">
+      <div><label class="f" for="tMinIn">Nhiệt độ thấp nhất (°C)</label><input type="number" step="0.5" id="tMinIn"></div>
+      <div><label class="f" for="tMaxIn">Nhiệt độ cao nhất (°C)</label><input type="number" step="0.5" id="tMaxIn"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div><label class="f" for="hMinIn">Độ ẩm thấp nhất (%)</label><input type="number" step="1" id="hMinIn"></div>
+      <div><label class="f" for="hMaxIn">Độ ẩm cao nhất (%)</label><input type="number" step="1" id="hMaxIn"></div>
+    </div>
+    <label style="font-size:14px;display:flex;align-items:center;gap:6px;margin-top:12px">
+      <input type="checkbox" id="alarmIn" style="width:auto"> Bật còi + LED đỏ nhấp nháy trên board khi vượt ngưỡng
+    </label>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+      <button class="primary" id="envSaveBtn">Lưu ngưỡng</button>
+      <button id="envDefaultBtn">Mặc định (QCVN 26:2016)</button>
+      <span id="envSaveMsg" style="font-size:13px;color:#868e96"></span>
+    </div>
+    <div style="font-size:13px;color:#868e96;margin-top:8px">ESP32 tự tải ngưỡng mới trong vòng 10 giây, lưu vào bộ nhớ trong — không cần nạp lại code.</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <div class="envbar">
+    <div class="seg" id="envRange">
+      <button data-range="24">24 giờ</button><button data-range="168">7 ngày</button>
+    </div>
+    <span class="spacer"></span>
+    <span id="envSummary" style="font-size:13px;color:#495057"></span>
+  </div>
+  <div class="ctitle">Nhiệt độ (°C) <span>· vùng xanh = trong ngưỡng</span></div>
+  <div class="echart" id="tChart"></div>
+  <div class="ctitle" style="margin-top:14px">Độ ẩm (%) <span>· vùng xanh = trong ngưỡng</span></div>
+  <div class="echart" id="hChart"></div>
+  <div style="font-size:13px;color:#868e96;margin-top:6px">ESP32 lưu 1 điểm mỗi 5 phút, giữ 7 ngày gần nhất (node <code>envLog</code>).</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <h3 class="envh">Cảnh báo gần đây</h3>
+  <div class="tw"><table class="flat">
+    <thead><tr><th style="width:170px">Thời gian</th><th>Sự kiện</th><th class="num" style="width:110px">Nhiệt độ</th><th class="num" style="width:100px">Độ ẩm</th></tr></thead>
+    <tbody id="alertBody"></tbody>
+  </table></div>
+</div>
+
 <h2>Thống kê theo lớp <span class="scope" id="classStatScope"></span></h2>
-<table>
+<div class="tw"><table>
   <thead>
     <tr>
       <th>Lớp</th>
@@ -179,7 +286,7 @@
     </tr>
   </thead>
   <tbody id="classStatBody"></tbody>
-</table>
+</table></div>
 
 <h2>Danh sách sinh viên <span class="scope" id="rosterScope"></span></h2>
 <div class="card" style="margin-bottom:12px">
@@ -205,7 +312,7 @@
   <span id="enrollMsg" style="flex:1 1 auto"></span>
   <button id="enrollCancelBtn" class="secondary">Huỷ</button>
 </div>
-<table>
+<div class="tw"><table>
   <thead>
     <tr>
       <th style="width:48px">#</th>
@@ -218,7 +325,7 @@
     </tr>
   </thead>
   <tbody id="stuBody"></tbody>
-</table>
+</table></div>
 
 <h2>Lịch sử điểm danh</h2>
 <div class="row" style="margin-bottom:12px">
@@ -243,7 +350,7 @@
     <button class="danger" id="clearBtn">Xoá toàn bộ dữ liệu</button>
   </div>
 </div>
-<table>
+<div class="tw"><table>
   <thead>
     <tr>
       <th style="width:48px">#</th>
@@ -257,7 +364,7 @@
     </tr>
   </thead>
   <tbody id="logBody"></tbody>
-</table>
+</table></div>
 
 <h2>Số lượt điểm danh theo giờ</h2>
 <div class="card">
@@ -436,29 +543,28 @@ function fetchData() {
     return Promise.resolve();
   }
   setStatus("", "Đang tải dữ liệu…");
-  // Lay ca node "attendance" va node "device" (heartbeat cua ESP32) trong 1 request
-  return fetch(dbURL("/.json"))
-    .then(function (res) {
-      if (res.ok) return res.json();
-      return res.json().catch(function () { return null; }).then(function (body) {
-        // Database nam o vung khac -> Firebase chi ra dia chi dung, tu chuyen sang
-        var fixed = body && body.correctUrl ? normalizeHost(body.correctUrl) : "";
-        if (fixed && fixed !== cfg.host && !fetchData._redirected) {
-          fetchData._redirected = true;
-          cfg.host = fixed;
-          $("hostIn").value = fixed;
-          saveJSON(LS_CFG, cfg);
-          return fetchData().then(function () { fetchData._redirected = false; return "__done"; });
-        }
-        if (res.status === 401) throw new Error("HTTP 401 — sai Database secret (auth)");
-        if (res.status === 404) throw new Error("HTTP 404 — sai host. Host phải có dạng <tên-project>-default-rtdb.<vùng>.firebasedatabase.app");
-        throw new Error("HTTP " + res.status + (body && body.error ? " — " + body.error : ""));
-      });
+  // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
+  // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
+  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig"];
+  return Promise.all(NODES.map(function (n) { return getNode("/" + n); }))
+    .catch(function (err) {
+      // Database nam o vung khac -> Firebase chi ra dia chi dung, tu chuyen sang
+      var fixed = err.correctUrl ? normalizeHost(err.correctUrl) : "";
+      if (fixed && fixed !== cfg.host && !fetchData._redirected) {
+        fetchData._redirected = true;
+        cfg.host = fixed;
+        $("hostIn").value = fixed;
+        saveJSON(LS_CFG, cfg);
+        return fetchData().then(function () { fetchData._redirected = false; fetchEnv(); return "__done"; });
+      }
+      throw err;
     })
-    .then(function (root) {
-      if (root === "__done") return;          // da tai lai voi host dung o tren
-      root = root || {};
+    .then(function (vals) {
+      if (vals === "__done") return;          // da tai lai voi host dung o tren
+      var root = {};
+      NODES.forEach(function (n, i) { root[n] = vals[i]; });
       device = root.device || null;
+      if (root.envConfig && typeof root.envConfig === "object") envCfg = Object.assign({}, ENV_DEFAULT, root.envConfig);
       var o = root.org || {};
       org = { areas: o.areas || {}, faculties: o.faculties || {}, classes: o.classes || {} };
       stuClass = root.studentClass || {};
@@ -494,7 +600,23 @@ function fetchData() {
       setStatus("err", "Không tải được dữ liệu: " + err.message + " (kiểm tra host / secret / mạng)");
       device = null;
       renderDevice();
+      renderEnv();
     });
+}
+
+// GET 1 node; loi thi nem Error kem correctUrl (neu Firebase bao sai vung)
+function getNode(path, params) {
+  return fetch(dbURL(path + ".json", params)).then(function (res) {
+    if (res.ok) return res.json();
+    return res.json().catch(function () { return null; }).then(function (body) {
+      var err;
+      if (res.status === 401) err = new Error("HTTP 401 — sai Database secret (auth)");
+      else if (res.status === 404) err = new Error("HTTP 404 — sai host. Host phải có dạng <tên-project>-default-rtdb.<vùng>.firebasedatabase.app");
+      else err = new Error("HTTP " + res.status + (body && body.error ? " — " + body.error : ""));
+      err.correctUrl = body && body.correctUrl;
+      throw err;
+    });
+  });
 }
 
 function deleteRecord(key) {
@@ -685,6 +807,7 @@ function render() {
   if (!userBusy(document.querySelector(".org"))) renderOrg();
   renderLog();
   renderChart();
+  renderEnv();
 }
 
 function renderDevice() {
@@ -744,7 +867,7 @@ function renderStats() {
     stat("blue", "Lượt điểm danh", inDay.length, scope) +
     stat("green", "Sinh viên có mặt", present + "/" + ros.length, "Tỉ lệ " + rate + "% · " + scopeText()) +
     stat("red", "Sinh viên vắng", Math.max(0, ros.length - present), scope) +
-    stat("", "Nhiệt độ / độ ẩm", env ? num(env.t, "°C") : "—",
+    stat(deviceOnline() && envNowStatus().alert ? "red" : "", "Nhiệt độ / độ ẩm", env ? num(env.t, "°C") : "—",
          env ? "Độ ẩm " + num(env.h, "%") + " · " + env.hint : "Chưa có dữ liệu");
 }
 
@@ -986,9 +1109,10 @@ $("saveCfgBtn").addEventListener("click", function () {
   $("hostIn").value = cfg.host;
   saveJSON(LS_CFG, cfg);
   fetchData();
+  fetchEnv();
 });
 
-$("refreshBtn").addEventListener("click", fetchData);
+$("refreshBtn").addEventListener("click", function () { fetchData(); fetchEnv(); });
 
 $("autoChk").addEventListener("change", function () {
   setAuto(this.checked);
@@ -1312,13 +1436,319 @@ document.addEventListener("click", function (e) {
   if (od) { deleteOrg(od, get("data-id")); return; }
 });
 
+// ====================================================================
+//  MOI TRUONG PHONG HOC (DHT22)
+//   envConfig          = {tMin, tMax, hMin, hMax, alarm}   dashboard ghi, ESP32 doc
+//   envLog/<epoch s>   = {t, h, hi}                        ESP32 ghi 5 phut/lan
+//   envAlerts/<push>   = {kind, state, t, h, ts}           ESP32 ghi khi vuot nguong
+// ====================================================================
+var ENV_DEFAULT = { tMin: 18, tMax: 32, hMin: 40, hMax: 80, alarm: true };   // QCVN 26:2016/BYT
+var envCfg = Object.assign({}, ENV_DEFAULT);
+var envLog = [];          // [{ts(ms), t, h, hi}] tang dan theo thoi gian
+var envAlerts = [];       // moi nhat truoc
+var envRangeH = 24;
+var envFormDirty = false;
+var envTimer = null;
+
+var ALERT_TEXT = {
+  hot:    { start: "Quá nóng",          end: "Hết quá nóng" },
+  cold:   { start: "Quá lạnh",          end: "Hết quá lạnh" },
+  humid:  { start: "Độ ẩm quá cao",     end: "Độ ẩm trở lại bình thường" },
+  dry:    { start: "Không khí quá khô", end: "Độ ẩm trở lại bình thường" },
+  sensor: { start: "Lỗi cảm biến DHT22", end: "Cảm biến đọc lại được" }
+};
+
+function fetchEnv() {
+  if (!cfg.host) return Promise.resolve();
+  var since = Math.floor(Date.now() / 1000) - envRangeH * 3600;
+  var q = function (s) { return encodeURIComponent('"' + s + '"'); };
+  return Promise.all([
+    getNode("/envLog", "orderBy=" + q("$key") + "&startAt=" + q(since) + "&limitToLast=2100"),
+    getNode("/envAlerts", "orderBy=" + q("$key") + "&limitToLast=30")
+  ]).then(function (v) {
+    var log = v[0] || {};
+    envLog = Object.keys(log).map(function (k) {
+      var p = log[k] || {};
+      return { ts: Number(k) * 1000, t: p.t, h: p.h, hi: p.hi };
+    }).filter(function (p) { return p.ts > 0; })
+      .sort(function (a, b) { return a.ts - b.ts; });
+
+    var al = v[1] || {};
+    envAlerts = Object.keys(al).map(function (k) { return al[k] || {}; })
+      .sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    renderEnv();
+  }).catch(function () { /* loi da hien o thanh trang thai cua fetchData */ });
+}
+
+function isNum(v) { return v !== null && v !== undefined && v !== "" && !isNaN(v); }
+
+// Muc hien tai: uu tien trang thai ESP32 tinh (co tre), firmware cu thi tu so voi nguong
+function envNowStatus() {
+  var d = device || {};
+  var s = { online: deviceOnline(), t: d.temperature, h: d.humidity, hi: d.heatIndex,
+            sensorErr: d.dhtOk === false, tS: 0, hS: 0 };
+  if (!s.online) return s;
+  if (d.tState !== undefined) { s.tS = d.tState; s.hS = d.hState; }
+  else {
+    if (isNum(s.t)) s.tS = s.t > envCfg.tMax ? 1 : s.t < envCfg.tMin ? -1 : 0;
+    if (isNum(s.h)) s.hS = s.h > envCfg.hMax ? 1 : s.h < envCfg.hMin ? -1 : 0;
+  }
+  s.alert = s.sensorErr || s.tS !== 0 || s.hS !== 0;
+  return s;
+}
+
+// Muc nhiet do cam nhan theo NOAA (heat index)
+function heatLevel(hi) {
+  if (!isNum(hi)) return "";
+  if (hi < 27) return "dễ chịu";
+  if (hi < 32) return "cần chú ý — dễ mệt nếu ngồi lâu";
+  if (hi < 41) return "rất cần chú ý — dễ say nóng, chuột rút";
+  return "nguy hiểm — nguy cơ sốc nhiệt";
+}
+
+function renderEnv() {
+  renderEnvNow();
+  renderEnvForm();
+  renderEnvCharts();
+  renderEnvAlerts();
+}
+
+function renderEnvNow() {
+  var s = envNowStatus();
+  var pill, advice = [];
+
+  if (!s.online) {
+    pill = '<span class="pill off">○ Không có số liệu trực tiếp (ESP32 offline)</span>';
+  } else if (s.sensorErr) {
+    pill = '<span class="pill no">⚠ Lỗi cảm biến</span>';
+    advice.push("Kiểm tra dây DATA (G13), nguồn 3.3V/GND và điện trở kéo lên 4.7kΩ của DHT22.");
+  } else if (s.alert) {
+    var parts = [];
+    if (s.tS > 0) { parts.push("quá nóng"); advice.push("Bật quạt / điều hoà, mở cửa cho thoáng."); }
+    if (s.tS < 0) { parts.push("quá lạnh"); advice.push("Tắt bớt điều hoà, đóng cửa sổ."); }
+    if (s.hS > 0) { parts.push("độ ẩm cao"); advice.push("Mở cửa thông gió hoặc bật chế độ hút ẩm (Dry) của điều hoà."); }
+    if (s.hS < 0) { parts.push("không khí khô"); advice.push("Tắt bớt điều hoà, dùng máy tạo ẩm hoặc đặt chậu nước trong phòng."); }
+    pill = '<span class="pill no">⚠ Cảnh báo: ' + esc(parts.join(", ")) + "</span>";
+  } else {
+    pill = '<span class="pill ok">✓ Trong ngưỡng thoải mái</span>';
+  }
+
+  var hl = s.online ? heatLevel(s.hi) : "";
+  if (s.online && !s.alert && isNum(s.hi) && s.hi >= 32) {
+    pill = '<span class="pill warn">! Oi bức</span>';
+    advice.push("Nhiệt độ cảm nhận cao do độ ẩm lớn — nên tăng thông gió.");
+  }
+
+  $("envNow").innerHTML =
+    '<h3 class="envh">Hiện tại ' + (s.online ? '<span style="font-weight:400;color:#868e96;font-size:13px">· cập nhật ' +
+      esc(fmtTime(device.lastSeen)) + "</span>" : "") + "</h3>" +
+    pill +
+    '<div class="envnow">' +
+      '<div><div class="lbl">Nhiệt độ</div><div class="big">' + (s.online ? num(s.t, "°C") : "—") + "</div></div>" +
+      '<div><div class="lbl">Độ ẩm</div><div class="mid">' + (s.online ? num(s.h, "%") : "—") + "</div></div>" +
+      '<div><div class="lbl">Cảm nhận như</div><div class="mid">' + (s.online ? num(s.hi, "°C") : "—") + "</div></div>" +
+    "</div>" +
+    (hl ? '<div style="font-size:14px;color:#495057">Mức nóng cảm nhận: <strong>' + esc(hl) + "</strong></div>" : "") +
+    '<div style="font-size:13px;color:#868e96;margin-top:4px">Ngưỡng: ' + num(envCfg.tMin) + "–" + num(envCfg.tMax) +
+      " °C · " + num(envCfg.hMin) + "–" + num(envCfg.hMax) + " %" + (envCfg.alarm ? " · có còi báo" : " · tắt còi") + "</div>" +
+    (advice.length ? '<ul class="advice">' + advice.map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>" : "");
+}
+
+function renderEnvForm() {
+  if (envFormDirty) return;           // dang sua -> khong ghi de chu nguoi dung
+  $("tMinIn").value = envCfg.tMin;
+  $("tMaxIn").value = envCfg.tMax;
+  $("hMinIn").value = envCfg.hMin;
+  $("hMaxIn").value = envCfg.hMax;
+  $("alarmIn").checked = !!envCfg.alarm;
+}
+
+function saveEnvCfg() {
+  var c = {
+    tMin: parseFloat($("tMinIn").value), tMax: parseFloat($("tMaxIn").value),
+    hMin: parseFloat($("hMinIn").value), hMax: parseFloat($("hMaxIn").value),
+    alarm: $("alarmIn").checked
+  };
+  var msg = $("envSaveMsg");
+  if ([c.tMin, c.tMax, c.hMin, c.hMax].some(function (v) { return isNaN(v); })) { msg.textContent = "Nhập đủ 4 ngưỡng."; return; }
+  if (c.tMin >= c.tMax) { msg.textContent = "Nhiệt độ thấp nhất phải nhỏ hơn cao nhất."; return; }
+  if (c.hMin >= c.hMax) { msg.textContent = "Độ ẩm thấp nhất phải nhỏ hơn cao nhất."; return; }
+  if (c.tMin < -40 || c.tMax > 80 || c.hMin < 0 || c.hMax > 100) { msg.textContent = "Ngoài khoảng đo của DHT22 (-40–80 °C, 0–100 %)."; return; }
+  msg.textContent = "Đang lưu…";
+  dbPut("/envConfig", c).then(function () {
+    envCfg = c;
+    envFormDirty = false;
+    msg.textContent = "Đã lưu " + fmtTime(Date.now()) + " — ESP32 áp dụng trong ≤ 10 giây.";
+    renderEnv();
+  }).catch(function (err) { msg.textContent = "Lưu thất bại: " + err.message; });
+}
+
+function renderEnvAlerts() {
+  if (!envAlerts.length) {
+    $("alertBody").innerHTML = '<tr><td colspan="4" class="empty">Chưa có cảnh báo nào</td></tr>';
+    return;
+  }
+  $("alertBody").innerHTML = envAlerts.map(function (a) {
+    var txt = (ALERT_TEXT[a.kind] || { start: a.kind, end: a.kind })[a.state === "end" ? "end" : "start"];
+    var pill = a.state === "end" ? '<span class="pill ok">✓ ' + esc(txt) + "</span>"
+                                 : '<span class="pill no">⚠ ' + esc(txt) + "</span>";
+    return "<tr><td>" + esc(a.ts ? fmtDateTime(a.ts) : "—") + "</td><td>" + pill + "</td>" +
+      '<td class="num">' + num(a.t, " °C") + '</td><td class="num">' + num(a.h, " %") + "</td></tr>";
+  }).join("");
+}
+
+function renderEnvCharts() {
+  var segBtns = document.querySelectorAll("#envRange button");
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].className = Number(segBtns[i].getAttribute("data-range")) === envRangeH ? "on" : "";
+  }
+
+  var now = Date.now(), from = now - envRangeH * 3600000;
+  var pts = envLog.filter(function (p) { return p.ts >= from; });
+
+  lineChart($("tChart"), pts, "t", from, now, envCfg.tMin, envCfg.tMax, "°C", "#e8590c");
+  lineChart($("hChart"), pts, "h", from, now, envCfg.hMin, envCfg.hMax, "%", "#1971c2");
+
+  // Tom tat: min / max / trung binh + % thoi gian trong nguong
+  var sum = function (key, lo, hi, unit) {
+    var v = pts.map(function (p) { return p[key]; }).filter(isNum);
+    if (!v.length) return "";
+    var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v);
+    var avg = v.reduce(function (a, b) { return a + b; }, 0) / v.length;
+    var inR = v.filter(function (x) { return x >= lo && x <= hi; }).length;
+    return num(mn) + "–" + num(mx) + " " + unit + " (TB " + num(avg) + ", " + Math.round(inR / v.length * 100) + "% thời gian trong ngưỡng)";
+  };
+  var st = sum("t", envCfg.tMin, envCfg.tMax, "°C"), sh = sum("h", envCfg.hMin, envCfg.hMax, "%");
+  $("envSummary").textContent = st ? "Nhiệt độ " + st + " · Độ ẩm " + sh : "";
+}
+
+// Bieu do duong 1 chuoi so lieu (SVG), dai xanh = vung trong nguong, re chuot xem gia tri
+function lineChart(box, pts, key, from, to, lo, hi, unit, color) {
+  var data = pts.filter(function (p) { return isNum(p[key]); });
+  if (!data.length) {
+    box.innerHTML = '<div class="empty">Chưa có dữ liệu trong khoảng này — ESP32 cần WiFi + giờ NTP để lưu lịch sử.</div>';
+    return;
+  }
+
+  var W = Math.max(box.clientWidth, 300), H = box.clientHeight || 170;
+  var m = { l: 40, r: 10, t: 8, b: 22 };
+  var vals = data.map(function (p) { return Number(p[key]); });
+  var yMin = Math.min(lo, Math.min.apply(null, vals)), yMax = Math.max(hi, Math.max.apply(null, vals));
+  var pad = Math.max((yMax - yMin) * 0.12, 1);
+  yMin = Math.floor(yMin - pad); yMax = Math.ceil(yMax + pad);
+
+  var X = function (ts) { return m.l + (ts - from) / (to - from) * (W - m.l - m.r); };
+  var Y = function (v) { return m.t + (yMax - v) / (yMax - yMin) * (H - m.t - m.b); };
+
+  var svg = '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none">';
+
+  // Luoi + nhan truc Y (4 vach)
+  for (var i = 0; i <= 4; i++) {
+    var v = yMin + (yMax - yMin) * i / 4, y = Y(v);
+    svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y + '" y2="' + y + '" stroke="#f1f3f5"/>' +
+      '<text x="' + (m.l - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#868e96" text-anchor="end">' + Math.round(v) + "</text>";
+  }
+
+  // Dai trong nguong + vach nguong
+  svg += '<rect x="' + m.l + '" y="' + Y(hi) + '" width="' + (W - m.l - m.r) + '" height="' + Math.max(0, Y(lo) - Y(hi)) +
+    '" fill="#2f9e44" fill-opacity=".08"/>';
+  [lo, hi].forEach(function (b) {
+    svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + Y(b) + '" y2="' + Y(b) +
+      '" stroke="#2f9e44" stroke-opacity=".55" stroke-dasharray="4 4"/>';
+  });
+
+  // Nhan truc X: 24h -> moi 3 gio; 7 ngay -> moi ngay
+  var stepH = envRangeH <= 24 ? 3 : 24;
+  var t0 = new Date(from); t0.setMinutes(0, 0, 0);
+  if (stepH === 24) t0.setHours(0); else t0.setHours(Math.ceil(t0.getHours() / stepH) * stepH);
+  for (var tt = t0.getTime(); tt <= to; tt += stepH * 3600000) {
+    if (tt < from) continue;
+    var d = new Date(tt);
+    var lab = stepH === 24 ? d.getDate() + "/" + (d.getMonth() + 1) : String(d.getHours()).padStart(2, "0") + ":00";
+    svg += '<text x="' + X(tt) + '" y="' + (H - 6) + '" font-size="11" fill="#868e96" text-anchor="middle">' + lab + "</text>";
+  }
+
+  // Duong so lieu: ngat net khi mat du lieu > 15 phut (board tat / mat mang)
+  var path = "", prev = null;
+  data.forEach(function (p) {
+    path += (prev && p.ts - prev.ts <= 15 * 60000 ? "L" : "M") + X(p.ts).toFixed(1) + " " + Y(p[key]).toFixed(1);
+    prev = p;
+  });
+  svg += '<path d="' + path + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+
+  // Diem moi nhat
+  var last = data[data.length - 1];
+  svg += '<circle cx="' + X(last.ts) + '" cy="' + Y(last[key]) + '" r="4" fill="' + color + '" stroke="#fff" stroke-width="2"/>';
+
+  // Lop re chuot: vach doc + diem + tooltip
+  svg += '<line class="xh" y1="' + m.t + '" y2="' + (H - m.b) + '" stroke="#adb5bd" stroke-width="1" style="display:none"/>' +
+    '<circle class="xp" r="4" fill="' + color + '" stroke="#fff" stroke-width="2" style="display:none"/>' +
+    '<rect x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '" fill="transparent" class="hit"/>';
+  svg += "</svg>";
+  box.innerHTML = svg + '<div class="tip"></div>';
+
+  var el = box.querySelector("svg"), hit = el.querySelector(".hit"), xh = el.querySelector(".xh"),
+      xp = el.querySelector(".xp"), tip = box.querySelector(".tip");
+  // pointer = ca chuot lan cham tay (dien thoai: cham vao bieu do de xem gia tri)
+  var onMove = function (e) {
+    var r = el.getBoundingClientRect();
+    var sx = (e.clientX - r.left) * W / r.width;
+    var ts = from + (sx - m.l) / (W - m.l - m.r) * (to - from);
+    var best = data[0];
+    data.forEach(function (p) { if (Math.abs(p.ts - ts) < Math.abs(best.ts - ts)) best = p; });
+    var px = X(best.ts), py = Y(best[key]);
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.style.display = "";
+    xp.setAttribute("cx", px); xp.setAttribute("cy", py); xp.style.display = "";
+    var out = best[key] > hi ? " · vượt ngưỡng trên" : best[key] < lo ? " · dưới ngưỡng" : "";
+    var extra = key === "t" ? (isNum(best.h) ? "Độ ẩm " + num(best.h, "%") : "") + (isNum(best.hi) ? " · cảm nhận " + num(best.hi, "°C") : "")
+                            : (isNum(best.t) ? "Nhiệt độ " + num(best.t, "°C") : "");
+    tip.innerHTML = "<strong>" + num(best[key], " " + unit) + "</strong>" + esc(out) + "<br>" +
+      esc(fmtDateTime(best.ts)) + (extra ? "<br>" + esc(extra) : "");
+    tip.style.display = "block";
+    // Giu tooltip trong khung (man hinh hep: diem o sat mep trai/phai)
+    var half = tip.offsetWidth / 2, cx = px * r.width / W;
+    tip.style.left = Math.min(Math.max(cx, half), r.width - half) + "px";
+    tip.style.top = (py * r.height / H - 8) + "px";
+  };
+  hit.addEventListener("pointermove", onMove);
+  hit.addEventListener("pointerdown", onMove);
+  hit.addEventListener("pointerleave", function () {
+    xh.style.display = "none"; xp.style.display = "none"; tip.style.display = "none";
+  });
+}
+
+["tMinIn", "tMaxIn", "hMinIn", "hMaxIn", "alarmIn"].forEach(function (id) {
+  $(id).addEventListener("input", function () { envFormDirty = true; $("envSaveMsg").textContent = "Chưa lưu"; });
+});
+$("envSaveBtn").addEventListener("click", saveEnvCfg);
+$("envDefaultBtn").addEventListener("click", function () {
+  envFormDirty = true;
+  $("tMinIn").value = ENV_DEFAULT.tMin; $("tMaxIn").value = ENV_DEFAULT.tMax;
+  $("hMinIn").value = ENV_DEFAULT.hMin; $("hMaxIn").value = ENV_DEFAULT.hMax;
+  $("alarmIn").checked = ENV_DEFAULT.alarm;
+  $("envSaveMsg").textContent = "Bấm Lưu ngưỡng để áp dụng";
+});
+$("envRange").addEventListener("click", function (e) {
+  var r = e.target.getAttribute && e.target.getAttribute("data-range");
+  if (!r) return;
+  envRangeH = Number(r);
+  renderEnvCharts();
+  fetchEnv();
+});
+window.addEventListener("resize", function () { renderEnvCharts(); });
+
 function setAuto(on) {
   if (timer) { clearInterval(timer); timer = null; }
-  if (on) timer = setInterval(fetchData, 5000);
+  if (envTimer) { clearInterval(envTimer); envTimer = null; }
+  if (on) {
+    timer = setInterval(fetchData, 5000);
+    envTimer = setInterval(fetchEnv, 60000);
+  }
 }
 
 setAuto(true);
 fetchData();
+fetchEnv();
 </script>
 </body>
 </html>

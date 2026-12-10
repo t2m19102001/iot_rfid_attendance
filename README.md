@@ -17,7 +17,7 @@
 - ESP32 DevKit V1
 - Module RFID RC522 (SPI) + thẻ RFID ảo (mô phỏng trong Wokwi)
 - LCD1602 (chế độ I2C)
-- Cảm biến nhiệt độ/độ ẩm DHT22 (hiển thị xen kẽ trên LCD lúc màn hình chờ)
+- Cảm biến nhiệt độ/độ ẩm DHT22: giám sát môi trường phòng học — cảnh báo vượt ngưỡng (LCD + còi + LED đỏ), lưu lịch sử vẽ biểu đồ, báo lỗi cảm biến (xem mục "Giám sát môi trường")
 - Buzzer
 - LED xanh (báo điểm danh thành công) + LED đỏ (báo thẻ không hợp lệ)
 - WiFi ảo "Wokwi-GUEST" của Wokwi có internet thật -> cho phép gửi dữ liệu lên Firebase Realtime Database
@@ -101,6 +101,15 @@ Có 3 cách nạp, **không cần cài Arduino IDE**:
 
 > Firefox và Safari **không** nạp được bằng cách 1 vì thiếu Web Serial API.
 > Nhớ cài driver USB (CH340 hoặc CP2102) trước, nếu không Windows sẽ không hiện cổng COM.
+
+## Giám sát môi trường phòng học (DHT22)
+- **Ngưỡng cảnh báo** mặc định theo QCVN 26:2016/BYT: nhiệt độ 18–32 °C, độ ẩm 40–80 %. Sửa ở mục *Môi trường phòng học* trên `dashboard.html` (node `envConfig`); ESP32 tự tải trong ≤ 10 giây và lưu vào NVS.
+- **Vượt ngưỡng** → LCD chuyển ngay sang màn hình cảnh báo (`!! QUA NONG !!`, `!! DO AM CAO !!`…), còi kêu 3 tiếng ngắn, LED đỏ chớp mỗi 2 giây cho tới khi về lại ngưỡng (có độ trễ 0,5 °C / 2 % để không bật tắt liên tục). Tắt còi/LED bằng ô *Bật còi + LED* trên dashboard.
+- **Nhiệt độ cảm nhận** (heat index) tính từ nhiệt độ + độ ẩm, hiện trên LCD và dashboard kèm mức độ (theo NOAA) và gợi ý xử lý.
+- **Lỗi cảm biến**: đọc hỏng 3 lần liên tiếp (~7,5 s) → LCD báo `LOI-kiem tra day`, không ghi số cũ vào bản điểm danh nữa, dashboard hiện "Lỗi cảm biến".
+- **Lịch sử**: 5 phút lưu 1 điểm vào `envLog/<epoch giây>` (cần WiFi + giờ NTP), giữ 7 ngày, ESP32 tự xoá điểm cũ. Dashboard vẽ biểu đồ 24 giờ / 7 ngày, có min/max/trung bình và % thời gian trong ngưỡng.
+- **Nhật ký cảnh báo**: mỗi lần bắt đầu/kết thúc cảnh báo ghi vào `envAlerts`, xem ở bảng *Cảnh báo gần đây*.
+- Thử trên Wokwi: click vào DHT22 trong lúc mô phỏng, kéo thanh nhiệt độ lên > 32 °C.
 
 ## 5. Giả lập quẹt thẻ RFID trong Wokwi
 Wokwi không có một "thẻ vật lý" riêng trên canvas. Để giả lập quẹt thẻ:
