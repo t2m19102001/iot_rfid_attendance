@@ -4,6 +4,7 @@
 #include <LiquidCrystal_I2C.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <DHT.h>
 #include <time.h>
 #include <Preferences.h>
@@ -88,6 +89,23 @@ struct Student {
 
 Student roster[MAX_STUDENTS];
 int rosterCount = 0;
+
+// ---- Lop dang diem danh (chon tren dashboard, node "session") ----
+// sessionClass rong = khong gioi han lop. Lop cua tung SV lay tu node "studentClass".
+String sessionClass = "";
+String sessionClassName = "";
+String stuClassUID[MAX_STUDENTS];
+String stuClassId[MAX_STUDENTS];
+int    stuClassCount = 0;
+
+// Quet sai lop -> gui canh bao len "classAlerts" (dashboard hien thong bao)
+struct ClassAlert {
+  String uid, name, cls, session;
+  time_t at;
+};
+const int CLASS_ALERT_SIZE = 10;
+ClassAlert classAlerts[CLASS_ALERT_SIZE];
+int classAlertCount = 0;
 
 // Lan dau cam dien se nap san 3 sinh vien mau cho ban mo phong Wokwi.
 // Tren board that cu xoa di tren dashboard roi dang ky the that.
@@ -223,6 +241,7 @@ SemaphoreHandle_t dataLock = nullptr;
 #define UNLOCK() xSemaphoreGiveRecursive(dataLock)
 
 volatile bool     netKick       = false;  // vua co WiFi -> task mang lam viec ngay
+volatile bool     sendKick      = false;  // vua quet / dang ky the -> task mang gui ngay
 volatile uint32_t rosterVersion = 0;      // tang moi khi danh sach doi tren board
 uint32_t          nextRecordId  = 1;
 
@@ -449,6 +468,28 @@ void handleAttendance(String uidSpaced) {
     return;
   }
 
+  // Dashboard dang chon 1 lop -> SV lop khac (hoac chua xep lop) khong duoc tinh diem danh
+  LOCK();
+  String sess = sessionClass;
+  String sessName = sessionClassName;
+  String myClass = classOfStudent(key);
+  UNLOCK();
+  if (sess.length() && myClass != sess) {
+    ev("{\"t\":\"attend\",\"uid\":\"" + key + "\",\"name\":\"" + jsonEscape(name) + "\",\"res\":\"wrongClass\",\"cls\":\"" +
+       jsonEscape(myClass) + "\",\"session\":\"" + jsonEscape(sess) + "\"}");
+    lcd->setCursor(0, 0);
+    lcd->print(name.substring(0, 16));
+    lcd->setCursor(0, 1);
+    lcd->print(myClass.length() ? "SAI LOP!" : "Chua xep lop!");
+    digitalWrite(LED_RED, HIGH);
+    beep(3, 120);
+    queueClassAlert(key, name, myClass, sess);
+    logln("Quet sai lop: " + name + " (lop " + (myClass.length() ? myClass : String("?")) + ") - dang diem danh " +
+          (sessName.length() ? sessName : sess));
+    showResult(2000);
+    return;
+  }
+
   LOCK();
   bool dup = alreadyAttended(key);
   if (!dup && attendedCount < MAX_STUDENTS) attendedUIDs[attendedCount++] = key;
@@ -474,6 +515,100 @@ void handleAttendance(String uidSpaced) {
   beep(1, 150);
   recordAttendance(name, uidSpaced);
   showResult(1200);
+}
+
+// Goi khi da LOCK()
+String classOfStudent(const String& key) {
+  for (int i = 0; i < stuClassCount; i++) if (stuClassUID[i] == key) return stuClassId[i];
+  return "";
+}
+
+void queueClassAlert(String uid, String name, String cls, String sess) {
+  LOCK();
+  if (classAlertCount >= CLASS_ALERT_SIZE) {       // day -> bo canh bao cu nhat
+    for (int i = 1; i < CLASS_ALERT_SIZE; i++) classAlerts[i - 1] = classAlerts[i];
+    classAlertCount = CLASS_ALERT_SIZE - 1;
+  }
+  classAlerts[classAlertCount++] = { uid, name, cls, sess, currentEpoch() };
+  sendKick = true;
+  UNLOCK();
+}
+
+// (task mang) Gui cac canh bao quet sai lop. Tra ve false neu gap loi.
+bool flushClassAlerts() {
+  while (true) {
+    LOCK();
+    if (classAlertCount == 0) { UNLOCK(); return true; }
+    ClassAlert a = classAlerts[0];
+    UNLOCK();
+
+    String payload = "{\"uid\":\"" + a.uid + "\",\"name\":\"" + jsonEscape(a.name) + "\",\"cls\":\"" + jsonEscape(a.cls) +
+                     "\",\"session\":\"" + jsonEscape(a.session) + "\",\"ts\":" +
+                     (a.at > 0 ? epochMillisString(a.at) : String("{\".sv\":\"timestamp\"}")) + "}";
+    HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/classAlerts.json?auth=" + String(firebaseAuth));
+    http.addHeader("Content-Type", "application/json");
+    http.setTimeout(5000);
+    int code = http.POST(payload);
+    if (fbRetryable(code)) code = http.POST(payload);
+    http.end();
+    if (code < 200 || code >= 300) return false;
+
+    LOCK();
+    if (classAlertCount > 0 && classAlerts[0].uid == a.uid && classAlerts[0].at == a.at) {
+      for (int i = 1; i < classAlertCount; i++) classAlerts[i - 1] = classAlerts[i];
+      classAlertCount--;
+    }
+    UNLOCK();
+  }
+}
+
+// (task mang) Tai lop dang diem danh + lop cua tung SV
+void syncSessionFromCloud() {
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/session.json?auth=" + String(firebaseAuth));
+  http.setTimeout(5000);
+  int code = http.GET();
+  String body = (code == 200) ? http.getString() : "";
+  http.end();
+  if (code != 200) return;
+
+  String cls = "", clsName = "";
+  body.trim();
+  if (body != "null" && body.length()) {
+    JsonDocument doc;
+    if (deserializeJson(doc, body)) return;
+    cls = doc["classId"] | "";
+    clsName = doc["className"] | "";
+  }
+
+  HTTPClient& h2 = fbBegin("https://" + String(firebaseHost) + "/studentClass.json?auth=" + String(firebaseAuth));
+  h2.setTimeout(5000);
+  code = h2.GET();
+  String body2 = (code == 200) ? h2.getString() : "";
+  h2.end();
+  if (code != 200) return;
+
+  JsonDocument doc2;
+  if (deserializeJson(doc2, body2)) return;
+  static String fu[MAX_STUDENTS], fc[MAX_STUDENTS];
+  int n = 0;
+  if (doc2.is<JsonObject>()) {
+    for (JsonPair kv : doc2.as<JsonObject>()) {
+      if (n >= MAX_STUDENTS) break;
+      fu[n] = String(kv.key().c_str());
+      fc[n] = kv.value().as<String>();
+      n++;
+    }
+  }
+
+  LOCK();
+  bool changed = (cls != sessionClass);
+  sessionClass = cls;
+  sessionClassName = clsName;
+  for (int i = 0; i < n; i++) { stuClassUID[i] = fu[i]; stuClassId[i] = fc[i]; }
+  stuClassCount = n;
+  UNLOCK();
+  if (changed) logln(cls.length() ? "Dashboard: dang diem danh lop " + (clsName.length() ? clsName : cls)
+                                  : String("Dashboard: diem danh khong gioi han lop"));
 }
 
 // Chi xep vao hang doi - task mang se gui len Firebase ngay sau do
@@ -506,6 +641,7 @@ void enqueue(PendingRecord rec) {
     pendingCount = QUEUE_SIZE - 1;
   }
   pendingQueue[pendingCount++] = rec;
+  sendKick = true;
 }
 
 // (task mang) Gui het hang doi diem danh. Tra ve false neu gap loi.
@@ -715,6 +851,7 @@ void queueStudent(String key, String cls) {
   if (pendingStudentCount >= QUEUE_SIZE) return;
   pendingStudentClass[pendingStudentCount] = cls;
   pendingStudents[pendingStudentCount++] = key;
+  sendKick = true;
 }
 
 // (task mang) Day cac the moi dang ky len Firebase. Tra ve false neu gap loi.
@@ -749,6 +886,33 @@ bool flushStudentQueue() {
 }
 
 // ====================================================================
+//  KET NOI FIREBASE DUNG CHUNG (chi goi tu task mang)
+//  Truoc day moi request tao 1 HTTPClient moi -> moi lan bat tay TLS lai
+//  (~1-2 giay/request), 1 vong task mang co 3-5 request nen diem danh / them SV
+//  phai cho rat lau moi len Firebase. Gio giu 1 ket noi keep-alive dung lai.
+// ====================================================================
+WiFiClientSecure fbTls;
+HTTPClient       fbHttp;
+
+HTTPClient& fbBegin(const String& url) {
+  static bool init = false;
+  if (!init) {
+    fbTls.setInsecure();
+    init = true;
+  }
+  fbHttp.begin(fbTls, url);
+  fbHttp.setReuse(true);
+  return fbHttp;
+}
+
+// Ket noi keep-alive co the da bi Firebase dong trong luc nghi:
+// loi gui (chua toi server) -> mo ket noi moi va thu lai ngay 1 lan
+bool fbRetryable(int code) {
+  return code == HTTPC_ERROR_CONNECTION_REFUSED || code == HTTPC_ERROR_SEND_HEADER_FAILED ||
+         code == HTTPC_ERROR_SEND_PAYLOAD_FAILED || code == HTTPC_ERROR_NOT_CONNECTED;
+}
+
+// ====================================================================
 //  TASK MANG (nhan 0)
 // ====================================================================
 void netTask(void* arg) {
@@ -772,30 +936,40 @@ void netTask(void* arg) {
       if (kick || !failed || millis() - lastFail >= 5000) {
         bool okStudents = flushStudentQueue();
         bool okRecords  = flushQueue();          // van gui diem danh du the moi bi loi
-        failed = !okStudents || !okRecords;
+        bool okAlerts   = flushClassAlerts();
+        failed = !okStudents || !okRecords || !okAlerts;
         if (failed) lastFail = millis();
       }
 
+      // Vua quet the / dang ky -> gui ngay, khong cho het vong dong bo ben duoi
+      #define FLUSH_IF_KICKED() if (sendKick) { sendKick = false; bool okS = flushStudentQueue(); bool okR = flushQueue(); bool okA = flushClassAlerts(); failed = !okS || !okR || !okA; if (failed) lastFail = millis(); }
+
+      FLUSH_IF_KICKED();
       if (timeSynced && (kick || lastAtt == 0 || millis() - lastAtt >= ATTEND_SYNC_INTERVAL)) {
         lastAtt = millis();
         syncAttendedFromCloud();
       }
 
+      FLUSH_IF_KICKED();
       if (kick || millis() - lastCmd >= COMMAND_POLL_INTERVAL) {
         lastCmd = millis();
         pollCommands();
       }
 
+      FLUSH_IF_KICKED();
       if (kick || millis() - lastSync >= ROSTER_SYNC_INTERVAL) {
         lastSync = millis();
         syncRosterFromCloud();
+        syncSessionFromCloud();
       }
 
+      FLUSH_IF_KICKED();
       if (kick || millis() - lastHb >= HEARTBEAT_INTERVAL) {
         lastHb = millis();
         sendHeartbeat();
       }
 
+      FLUSH_IF_KICKED();
       // ---- Moi truong: nguong, su kien canh bao, lich su ----
       if (kick || lastEnvCfg == 0 || millis() - lastEnvCfg >= ENV_CFG_INTERVAL) {
         lastEnvCfg = millis();
@@ -815,7 +989,8 @@ void netTask(void* arg) {
         pruneEnvLog();
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(50));
+    // Nghi toi da 50ms, nhung tinh day ngay khi co the moi quet
+    for (int i = 0; i < 5 && !sendKick; i++) vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
@@ -891,8 +1066,7 @@ void syncAttendedFromCloud() {
   uint64_t startMs = (uint64_t)start * 1000ULL;
 
   uint32_t ver = attendSendVer;
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/attendance.json?orderBy=%22%24key%22&startAt=%22" +
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/attendance.json?orderBy=%22%24key%22&startAt=%22" +
              pushKeyPrefix(startMs) + "%22&auth=" + String(firebaseAuth));
   http.setTimeout(8000);
   int code = http.GET();
@@ -944,8 +1118,7 @@ void pollCommands() {
   String result = enrollResultJson;
   UNLOCK();
   if (hasResult) {
-    HTTPClient http;
-    http.begin("https://" + String(firebaseHost) + "/command/enrollResult.json?auth=" + String(firebaseAuth));
+    HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/command/enrollResult.json?auth=" + String(firebaseAuth));
     http.addHeader("Content-Type", "application/json");
     http.setTimeout(5000);
     int code = http.PUT(result);
@@ -953,8 +1126,7 @@ void pollCommands() {
     if (code == 200) { LOCK(); if (enrollResultJson == result) enrollResultReady = false; UNLOCK(); }
   }
 
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/command/enroll.json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/command/enroll.json?auth=" + String(firebaseAuth));
   http.setTimeout(5000);
   int code = http.GET();
   if (code != 200) { http.end(); return; }
@@ -964,8 +1136,7 @@ void pollCommands() {
   if (body == "null" || body.length() == 0) return;
 
   // Xoa lenh truoc khi lam, tranh lam lai 2 lan
-  HTTPClient del;
-  del.begin("https://" + String(firebaseHost) + "/command/enroll.json?auth=" + String(firebaseAuth));
+  HTTPClient& del = fbBegin("https://" + String(firebaseHost) + "/command/enroll.json?auth=" + String(firebaseAuth));
   del.setTimeout(5000);
   int dcode = del.sendRequest("DELETE");
   del.end();
@@ -995,8 +1166,7 @@ void syncRosterFromCloud() {
   UNLOCK();
   if (busy) return;
 
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/students.json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/students.json?auth=" + String(firebaseAuth));
   http.setTimeout(8000);
 
   int code = http.GET();
@@ -1047,20 +1217,21 @@ void syncRosterFromCloud() {
 // Co lop -> ghi ten + lop trong 1 lenh PATCH nhieu duong dan (Firebase ghi ca hai
 // cung luc), dashboard khong bao gio thay SV moi ma "chua xep lop".
 bool pushStudent(String key, String name, String cls) {
-  HTTPClient http;
-  http.setTimeout(8000);
   int code;
   if (cls.length()) {
-    http.begin("https://" + String(firebaseHost) + "/.json?auth=" + String(firebaseAuth));
+    HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/.json?auth=" + String(firebaseAuth));
     http.addHeader("Content-Type", "application/json");
+    http.setTimeout(8000);
     code = http.PATCH("{\"students/" + key + "\":\"" + jsonEscape(name) + "\",\"studentClass/" + key + "\":\"" +
                       jsonEscape(cls) + "\"}");
+    http.end();
   } else {
-    http.begin("https://" + String(firebaseHost) + "/students/" + key + ".json?auth=" + String(firebaseAuth));
+    HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/students/" + key + ".json?auth=" + String(firebaseAuth));
     http.addHeader("Content-Type", "application/json");
+    http.setTimeout(8000);
     code = http.PUT("\"" + jsonEscape(name) + "\"");
+    http.end();
   }
-  http.end();
 
   lastFbCode = code;
   return code >= 200 && code < 300;
@@ -1288,10 +1459,10 @@ void handlePortalSave() {
 // 1 = SV co tren Firebase, 0 = khong co (da bi xoa), -1 = loi mang
 int studentExistsInCloud(String key) {
   if (WiFi.status() != WL_CONNECTED) return -1;
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/students/" + key + ".json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/students/" + key + ".json?auth=" + String(firebaseAuth));
   http.setTimeout(5000);
   int code = http.GET();
+  if (fbRetryable(code)) code = http.GET();      // ket noi cu da dong -> mo lai
   lastFbCode = code;
   if (code != 200) { http.end(); return -1; }
   String body = http.getString();
@@ -1303,10 +1474,9 @@ int studentExistsInCloud(String key) {
 bool sendRecord(PendingRecord rec) {
   if (WiFi.status() != WL_CONNECTED) return false;
 
-  HTTPClient http;
-  // POST vao node ".json" khien Firebase tu sinh key duy nhat cho moi lan diem danh
+    // POST vao node ".json" khien Firebase tu sinh key duy nhat cho moi lan diem danh
   // (giong push() cua Firebase SDK), tranh ghi de du lieu cu
-  http.begin("https://" + String(firebaseHost) + "/attendance.json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/attendance.json?auth=" + String(firebaseAuth));
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
 
@@ -1324,6 +1494,7 @@ bool sendRecord(PendingRecord rec) {
   payload += "}";
 
   int code = http.POST(payload);
+  if (fbRetryable(code)) code = http.POST(payload);   // chua toi server -> gui lai khong bi trung
   String resp = (code > 0) ? http.getString() : "";
   logln("Firebase response code: " + String(code));
   if (code > 0) logln("Firebase response: " + resp);
@@ -1344,8 +1515,7 @@ bool sendRecord(PendingRecord rec) {
 void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/device.json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/device.json?auth=" + String(firebaseAuth));
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(8000);
 
@@ -1728,8 +1898,7 @@ String envConfigJson(const EnvConfig& c) {
 
 // (task mang) Tai nguong tu dashboard. Firebase chua co -> day nguong dang dung len.
 void syncEnvConfig() {
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
   http.setTimeout(5000);
   int code = http.GET();
   String body = (code == 200) ? http.getString() : "";
@@ -1740,8 +1909,7 @@ void syncEnvConfig() {
   LOCK(); EnvConfig cur = envCfg; UNLOCK();
 
   if (body == "null" || body.length() == 0) {
-    HTTPClient put;
-    put.begin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
+    HTTPClient& put = fbBegin("https://" + String(firebaseHost) + "/envConfig.json?auth=" + String(firebaseAuth));
     put.addHeader("Content-Type", "application/json");
     put.setTimeout(5000);
     put.PUT(envConfigJson(cur));
@@ -1789,8 +1957,7 @@ void flushEnvEvents() {
     payload += "\"t\":" + floatOrNull(e.t) + ",\"h\":" + floatOrNull(e.h) + ",";
     payload += "\"ts\":" + (e.at > 0 ? epochMillisString(e.at) : String("{\".sv\":\"timestamp\"}")) + "}";
 
-    HTTPClient http;
-    http.begin("https://" + String(firebaseHost) + "/envAlerts.json?auth=" + String(firebaseAuth));
+    HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/envAlerts.json?auth=" + String(firebaseAuth));
     http.addHeader("Content-Type", "application/json");
     http.setTimeout(5000);
     int code = http.POST(payload);
@@ -1816,8 +1983,7 @@ bool sendEnvLog() {
   if (now == 0 || !dhtOk) return false;
   float t = temperature, h = humidity, hi = heatIndex;
 
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/envLog/" + String((unsigned long)now) +
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/envLog/" + String((unsigned long)now) +
              ".json?auth=" + String(firebaseAuth));
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(5000);
@@ -1832,8 +1998,7 @@ void pruneEnvLog() {
   if (now == 0) return;
   String cutoff = String((unsigned long)(now - ENV_KEEP_SEC));
 
-  HTTPClient http;
-  http.begin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth) +
+  HTTPClient& http = fbBegin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth) +
              "&orderBy=%22%24key%22&endAt=%22" + cutoff + "%22&limitToFirst=200");
   http.setTimeout(8000);
   int code = http.GET();
@@ -1854,8 +2019,7 @@ void pruneEnvLog() {
   }
   patch += "}";
 
-  HTTPClient del;
-  del.begin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth));
+  HTTPClient& del = fbBegin("https://" + String(firebaseHost) + "/envLog.json?auth=" + String(firebaseAuth));
   del.addHeader("Content-Type", "application/json");
   del.setTimeout(8000);
   int dcode = del.sendRequest("PATCH", patch);

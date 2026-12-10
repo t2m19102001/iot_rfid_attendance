@@ -110,6 +110,15 @@
   .envnow .lbl { font-size: 13px; color: #868e96; }
   .envnow .mid { font-size: 24px; font-weight: 600; line-height: 1.1; }
   .pill.warn { background: #fff4e6; color: #d9480f; border: 1px solid #ffd8a8; }
+  /* lop dang diem danh + thong bao */
+  .sess { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sess select { max-width: 360px; }
+  #sessionCard.active { border-color: #4dabf7; box-shadow: 0 0 0 3px rgba(77,171,247,.15); }
+  .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+  .toast { background: #fff5f5; border: 1px solid #ffa8a8; color: #c92a2a; border-radius: 10px; padding: 10px 14px;
+           box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: 14px; cursor: pointer; animation: tin .2s ease-out; }
+  .toast strong { display: block; }
+  @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
   .pill.off { background: #f1f3f5; color: #495057; border: 1px solid #dee2e6; }
   .advice { font-size: 14px; color: #495057; margin: 8px 0 0; padding-left: 18px; }
   .envbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -176,7 +185,7 @@
   <span class="status" id="espStatus">ESP32: chưa rõ</span>
   <span class="spacer"></span>
   <label style="font-size:14px;display:flex;align-items:center;gap:6px">
-    <input type="checkbox" id="autoChk" checked style="width:auto"> Tự làm mới 5s
+    <input type="checkbox" id="autoChk" checked style="width:auto"> Tự cập nhật
   </label>
   <button id="refreshBtn">Làm mới</button>
 </div>
@@ -222,7 +231,25 @@
   </div>
 </div>
 
-<div class="stats" id="stats"></div>
+<div class="card" id="sessionCard" style="margin-top:14px">
+  <label class="f" for="sessClass">Lớp đang điểm danh</label>
+  <div class="sess">
+    <select id="sessClass"></select>
+    <span id="sessMsg" style="font-size:13px;color:#868e96"></span>
+  </div>
+  <div style="font-size:13px;color:#868e96;margin-top:6px">
+    Chọn 1 lớp: sinh viên lớp khác (hoặc chưa xếp lớp) quẹt thẻ sẽ <strong>không được tính điểm danh</strong>,
+    board báo <code>SAI LOP!</code> và dashboard hiện thông báo. Chọn “Không giới hạn lớp” để ai cũng điểm danh được.
+  </div>
+  <h3 class="envh" style="margin-top:14px">Quét sai lớp gần đây</h3>
+  <div class="tw"><table class="flat">
+    <thead><tr><th style="width:170px">Thời gian</th><th>Sinh viên</th><th>Lớp của SV</th><th>Đang điểm danh lớp</th></tr></thead>
+    <tbody id="wrongBody"></tbody>
+  </table></div>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<div class="stats" id="stats" style="margin-top:14px"></div>
 
 <h2>Môi trường phòng học</h2>
 <div class="env">
@@ -408,7 +435,8 @@
     <li><strong>Tạo Khu → Khoa → Lớp</strong> ở mục "Quản lý Khu · Khoa · Lớp" (cuối trang).</li>
     <li><strong>Thêm sinh viên:</strong> nhập họ tên, chọn lớp, bấm <strong>+ Thêm sinh viên (quẹt thẻ)</strong> → ESP32 vào chế độ đăng ký → quẹt thẻ. (Hoặc bấm nhanh nút <strong>BOOT</strong> trên board, thẻ có tên tạm <em>SV n</em> và chưa có lớp — sửa trong bảng.)</li>
     <li><strong>Xem theo khu / khoa / lớp:</strong> chọn ở thanh lọc phía trên — thống kê, danh sách, lịch sử, biểu đồ và file CSV đều lọc theo.</li>
-    <li>Quẹt thẻ đã đăng ký → bản ghi hiện ra ở bảng Lịch sử sau vài giây. Trang tự tải lại mỗi 5 giây.</li>
+    <li><strong>Điểm danh theo lớp:</strong> chọn lớp ở ô “Lớp đang điểm danh”. Board áp dụng trong vòng ~3 giây; SV lớp khác quẹt thẻ sẽ bị báo sai lớp.</li>
+    <li>Quẹt thẻ đã đăng ký → bản ghi hiện ra ở bảng Lịch sử gần như ngay lập tức (trang nhận cập nhật trực tiếp từ Firebase).</li>
     <li>Cả hai việc trên <strong>không cần nạp lại code</strong>. Mất điện cũng không mất cấu hình.</li>
   </ol>
 </div>
@@ -474,6 +502,9 @@ var device = null;         // {lastSeen, ip, ssid, rssi, temperature, humidity, 
 var filterDate = todayISO();
 var searchText = "";
 var timer = null;
+var session = null;        // {classId, className} lop dang diem danh, null = khong gioi han
+var classAlertList = [];   // [{key, uid, name, cls, session, ts}] moi nhat truoc
+var seenAlerts = null;     // key canh bao da thay (null = lan tai dau, khong bao)
 
 var $ = function (id) { return document.getElementById(id); };
 
@@ -536,7 +567,18 @@ function setStatus(kind, text) {
   $("status").textContent = text;
 }
 
+// Gop cac lan goi lien tiep (stream + nut bam + hen gio) thanh 1 lan tai
+var fetching = null, fetchAgain = false;
 function fetchData() {
+  if (fetching) { fetchAgain = true; return fetching; }
+  fetching = fetchDataNow().then(function () {
+    fetching = null;
+    if (fetchAgain) { fetchAgain = false; return fetchData(); }
+  }, function () { fetching = null; });
+  return fetching;
+}
+
+function fetchDataNow() {
   if (!cfg.host) {
     setStatus("err", "Chưa cấu hình host Firebase — mở phần Cấu hình kết nối ở trên.");
     $("cfgBox").open = true;
@@ -545,8 +587,10 @@ function fetchData() {
   setStatus("", "Đang tải dữ liệu…");
   // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
   // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
-  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig"];
-  return Promise.all(NODES.map(function (n) { return getNode("/" + n); }))
+  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts"];
+  return Promise.all(NODES.map(function (n) {
+    return getNode("/" + n, n === "classAlerts" ? 'orderBy=%22%24key%22&limitToLast=30' : undefined);
+  }))
     .catch(function (err) {
       // Database nam o vung khac -> Firebase chi ra dia chi dung, tu chuyen sang
       var fixed = err.correctUrl ? normalizeHost(err.correctUrl) : "";
@@ -555,7 +599,7 @@ function fetchData() {
         cfg.host = fixed;
         $("hostIn").value = fixed;
         saveJSON(LS_CFG, cfg);
-        return fetchData().then(function () { fetchData._redirected = false; fetchEnv(); return "__done"; });
+        return fetchDataNow().then(function () { fetchData._redirected = false; fetchEnv(); startStreams(); return "__done"; });
       }
       throw err;
     })
@@ -568,6 +612,8 @@ function fetchData() {
       var o = root.org || {};
       org = { areas: o.areas || {}, faculties: o.faculties || {}, classes: o.classes || {} };
       stuClass = root.studentClass || {};
+      session = (root.session && root.session.classId) ? root.session : null;
+      readClassAlerts(root.classAlerts);
 
       roster = [];
       if (root.students && typeof root.students === "object") {
@@ -805,6 +851,7 @@ function render() {
   renderClassStats();
   if (!userBusy($("stuBody"))) renderRoster();
   if (!userBusy(document.querySelector(".org"))) renderOrg();
+  renderSession();
   renderLog();
   renderChart();
   renderEnv();
@@ -877,6 +924,108 @@ function stat(cls, label, value, hint) {
     '<div class="value">' + esc(String(value)) + "</div>" +
     '<div class="hint">' + esc(hint) + "</div>" +
     "</div>";
+}
+
+// ---------- Lop dang diem danh + canh bao sai lop ----------
+function readClassAlerts(data) {
+  classAlertList = [];
+  if (data && typeof data === "object") {
+    Object.keys(data).forEach(function (k) {
+      var a = data[k] || {};
+      classAlertList.push({ key: k, uid: a.uid || "", name: a.name || "", cls: a.cls || "", session: a.session || "", ts: a.ts || 0 });
+    });
+  }
+  classAlertList.sort(function (a, b) { return b.ts - a.ts; });
+  var first = seenAlerts === null;
+  if (first) seenAlerts = {};
+  // Canh bao moi (sau lan tai dau) -> thong bao; cu hon 10 phut thi bo qua
+  classAlertList.slice().reverse().forEach(function (a) {
+    if (seenAlerts[a.key]) return;
+    seenAlerts[a.key] = true;
+    if (!first && Date.now() - a.ts < 600000) notifyWrongClass(a);
+  });
+}
+
+function classNameOf(cid) {
+  var c = classOf(cid);
+  return c ? c.name : (cid || "");
+}
+
+function notifyWrongClass(a) {
+  var who = nameOf(a.uid, a.name) || fmtUID(a.uid);
+  var mine = a.cls ? "lớp " + classNameOf(a.cls) : "chưa xếp lớp";
+  var msg = who + " (" + mine + ") quẹt thẻ khi đang điểm danh lớp " + classNameOf(a.session);
+  var box = document.createElement("div");
+  box.className = "toast";
+  box.innerHTML = "<strong>⚠ Quét sai lớp</strong>" + esc(msg);
+  $("toasts").appendChild(box);
+  setTimeout(function () { box.remove(); }, 8000);
+  box.addEventListener("click", function () { box.remove(); });
+  if (window.Notification && Notification.permission === "granted" && document.hidden) {
+    try { new Notification("Quét sai lớp", { body: msg }); } catch (e) {}
+  }
+}
+
+function renderSession() {
+  var sel = $("sessClass");
+  var cur = session ? session.classId : "";
+  if (document.activeElement !== sel) {
+    var opts = classIds().map(function (id) { return { id: id, label: classLabel(id) }; });
+    // Lop da bi xoa nhung van dang chon -> van hien de nguoi dung biet
+    if (cur && !classOf(cur)) opts.unshift({ id: cur, label: (session.className || cur) + " (đã xoá)" });
+    sel.innerHTML = optionsHTML(opts, cur, "— Không giới hạn lớp —");
+  }
+  $("sessionCard").classList.toggle("active", !!cur);
+  $("sessMsg").innerHTML = cur
+    ? '<span class="pill warn">Chỉ nhận lớp ' + esc(classNameOf(cur) || session.className) + "</span>"
+    : "Mọi sinh viên đều điểm danh được";
+
+  var body = $("wrongBody");
+  if (!classAlertList.length) {
+    body.innerHTML = '<tr><td colspan="4" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>';
+    return;
+  }
+  body.innerHTML = classAlertList.slice(0, 10).map(function (a) {
+    return "<tr><td>" + fmtDateTime(a.ts) + "</td><td>" + esc(nameOf(a.uid, a.name)) +
+      ' <span class="mono" style="color:#868e96">' + esc(fmtUID(a.uid)) + "</span></td><td>" +
+      (a.cls ? esc(classNameOf(a.cls)) : '<span class="pill no">chưa xếp lớp</span>') + "</td><td>" +
+      esc(classNameOf(a.session)) + "</td></tr>";
+  }).join("");
+}
+
+$("sessClass").addEventListener("change", function () {
+  var cid = this.value;
+  var c = classOf(cid);
+  var p = cid ? dbPut("/session", { classId: cid, className: c ? c.name : "", setAt: { ".sv": "timestamp" } })
+              : dbDelete("/session");
+  $("sessMsg").textContent = "Đang lưu…";
+  p.then(fetchData).catch(function (err) { alert("Đổi lớp điểm danh thất bại: " + err.message); fetchData(); });
+  if (cid && window.Notification && Notification.permission === "default") Notification.requestPermission();
+  this.blur();
+});
+
+// ---------- Cap nhat truc tiep (Firebase REST streaming) ----------
+// Firebase day su kien ngay khi du lieu doi -> khong phai cho vong tai dinh ky.
+// Lan "put" dau tien cua moi stream la du lieu hien tai -> bo qua.
+var streams = [];
+var streamTimer = null;
+function startStreams() {
+  streams.forEach(function (es) { es.close(); });
+  streams = [];
+  if (!cfg.host || !window.EventSource) return;
+  ["/attendance", "/students", "/studentClass", "/classAlerts"].forEach(function (path) {
+    var es = new EventSource(dbURL(path + ".json"));
+    var primed = false;
+    var onChange = function () {
+      if (!primed) { primed = true; return; }
+      clearTimeout(streamTimer);
+      streamTimer = setTimeout(fetchData, 150);
+    };
+    es.addEventListener("put", onChange);
+    es.addEventListener("patch", onChange);
+    es.onerror = function () { primed = false; };   // tu ket noi lai -> lai nhan "put" dau
+    streams.push(es);
+  });
 }
 
 function renderRoster() {
@@ -1110,6 +1259,7 @@ $("saveCfgBtn").addEventListener("click", function () {
   saveJSON(LS_CFG, cfg);
   fetchData();
   fetchEnv();
+  startStreams();
 });
 
 $("refreshBtn").addEventListener("click", function () { fetchData(); fetchEnv(); });
@@ -1741,7 +1891,7 @@ function setAuto(on) {
   if (timer) { clearInterval(timer); timer = null; }
   if (envTimer) { clearInterval(envTimer); envTimer = null; }
   if (on) {
-    timer = setInterval(fetchData, 5000);
+    timer = setInterval(fetchData, 10000);   // du phong; cap nhat chinh qua stream
     envTimer = setInterval(fetchEnv, 60000);
   }
 }
@@ -1749,6 +1899,7 @@ function setAuto(on) {
 setAuto(true);
 fetchData();
 fetchEnv();
+startStreams();
 </script>
 </body>
 </html>
