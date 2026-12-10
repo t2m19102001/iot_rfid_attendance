@@ -5,215 +5,259 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quản lý điểm danh RFID — ESP32</title>
 <style>
+  :root {
+    --bg: #f4f6f9; --surface: #fff; --line: #e6e9ef; --line2: #f0f2f5;
+    --text: #1d2433; --muted: #6b7385; --faint: #9aa1b0;
+    --brand: #2563eb; --brand-d: #1d4fd8; --brand-soft: #eef3ff;
+    --ok: #16a34a; --ok-soft: #ecfdf3; --bad: #dc2626; --bad-soft: #fef2f2; --warn: #d97706; --warn-soft: #fff7ed;
+    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  }
   * { box-sizing: border-box; }
   body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    margin: 0; padding: 28px 24px 64px;
-    background: #f8f9fa; color: #212529; line-height: 1.6;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; }
-  h1 { font-size: 26px; margin: 0 0 2px; }
-  .sub { color: #868e96; margin: 0 0 24px; font-size: 15px; }
-  h2 { font-size: 18px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 2px solid #dee2e6; }
-  .card { background: #fff; border: 1px solid #dee2e6; border-radius: 12px; padding: 16px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px 56px; }
 
-  /* trang thai ket noi */
-  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #adb5bd; flex: none; }
-  .dot.on { background: #2f9e44; box-shadow: 0 0 0 4px rgba(47,158,68,.15); }
-  .dot.err { background: #e03131; box-shadow: 0 0 0 4px rgba(224,49,49,.15); }
-  .status { font-size: 14px; color: #495057; }
+  /* ---------- Thanh tren cung ---------- */
+  .top { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.92); backdrop-filter: saturate(180%) blur(8px);
+         border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px 0; }
+  .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #7c3aed);
+          display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; }
+  h1 { font-size: 17px; margin: 0; line-height: 1.2; }
+  .sub { color: var(--muted); margin: 0; font-size: 12.5px; }
+  .chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--bg);
+          border: 1px solid var(--line); font-size: 12.5px; color: #3a4252; max-width: 420px; }
+  .chip .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #b8bfcc; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
+  .dot.err { background: var(--bad); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #3a4252; cursor: pointer; }
+  .toggle input { width: auto; margin: 0; accent-color: var(--brand); }
+
+  .tabs { display: flex; gap: 2px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { border: none; background: none; border-radius: 0; padding: 10px 14px; font-weight: 600; color: var(--muted);
+                 border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); background: none; }
+  .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+  .tabs .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--bad);
+                 color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+  .tab[hidden] { display: none !important; }
+  .tab { padding-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tab > *, .grid2 > *, .env > *, .org > * { min-width: 0; }
+
+  /* ---------- The / khung ---------- */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+  .card.flush { padding: 0; overflow: hidden; }
+  .card-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .card.flush .card-h { padding: 14px 18px 0; }
+  .card-h h3, .envh { font-size: 15px; margin: 0; font-weight: 700; }
+  .card-h .spacer { flex: 1; }
+  .hint, .muted { color: var(--muted); font-size: 12.5px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
   .spacer { flex: 1; }
-  .sep { width: 1px; height: 18px; background: #dee2e6; flex: none; }
 
   /* the thong ke */
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
-  .stat { background: #fff; border: 1px solid #dee2e6; border-radius: 12px; padding: 14px 16px; }
-  .stat .label { font-size: 13px; color: #868e96; text-transform: uppercase; letter-spacing: .04em; }
-  .stat .value { font-size: 30px; font-weight: 700; line-height: 1.2; margin-top: 2px; }
-  .stat .hint { font-size: 13px; color: #868e96; }
-  .stat.green .value { color: #2f9e44; }
-  .stat.red .value { color: #e03131; }
-  .stat.blue .value { color: #1971c2; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; box-shadow: var(--shadow);
+          position: relative; overflow: hidden; }
+  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: #cbd2dc; }
+  .stat.blue::before { background: var(--brand); } .stat.green::before { background: var(--ok); } .stat.red::before { background: var(--bad); }
+  .stat .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .stat .value { font-size: 28px; font-weight: 800; line-height: 1.15; margin-top: 4px; letter-spacing: -.01em; }
+  .stat .hint { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  .stat.green .value { color: var(--ok); } .stat.red .value { color: var(--bad); } .stat.blue .value { color: var(--brand); }
 
-  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid #dee2e6; }
-  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #e9ecef; font-size: 15px; }
-  th { background: #f1f3f5; font-weight: 600; font-size: 14px; white-space: nowrap; }
+  /* ---------- Bang ---------- */
+  table { width: 100%; border-collapse: collapse; background: var(--surface); }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
+  th { background: #f8f9fb; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
   tr:last-child td { border-bottom: none; }
-  tbody tr:hover td { background: #f8f9fa; }
-  td.mono, th.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
-  td.num { text-align: right; }
-  .empty { text-align: center; color: #868e96; padding: 28px 14px; }
+  tbody tr:hover td { background: #fafbfd; }
+  td.mono, th.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  td.num, th.num { text-align: right; }
+  .empty { text-align: center; color: var(--faint); padding: 28px 14px; }
+  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tw > table { min-width: 100%; }
+  .card > .tw { margin: 0 -18px -16px; border-top: 1px solid var(--line); }
+  .card.flush > .tw { margin: 12px 0 0; }
+  table.flat th, table.flat td { padding: 8px 14px; }
 
-  .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
-  .pill.ok { background: #ebfbee; color: #2b8a3e; border: 1px solid #b2f2bb; }
-  .pill.no { background: #fff5f5; color: #c92a2a; border: 1px solid #ffc9c9; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: #15803d; }
+  .pill.no { background: var(--bad-soft); color: #b91c1c; }
+  .pill.warn { background: var(--warn-soft); color: #c2410c; }
+  .pill.off { background: #f1f3f6; color: #4b5363; }
+  .scope { font-size: 12px; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 10px; display: inline-block; font-weight: 600; }
 
+  /* ---------- Nut / o nhap ---------- */
   button {
-    font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px;
-    border: 1px solid #ced4da; background: #fff; color: #212529; cursor: pointer;
+    font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 9px;
+    border: 1px solid #d5dae3; background: #fff; color: var(--text); cursor: pointer; transition: background .12s, border-color .12s;
   }
-  button:hover { background: #f1f3f5; }
-  button.primary { background: #1971c2; border-color: #1971c2; color: #fff; }
-  button.primary:hover { background: #1864ab; }
-  button.danger { color: #c92a2a; border-color: #ffc9c9; }
-  button.danger:hover { background: #fff5f5; }
-  button.link { border: none; background: none; color: #1971c2; padding: 2px 6px; }
+  button:hover { background: #f5f7fa; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover { background: var(--brand-d); }
+  button.danger { color: var(--bad); border-color: #f5c2c2; }
+  button.danger:hover { background: var(--bad-soft); }
+  button.link { border: none; background: none; color: var(--brand); padding: 2px 6px; font-weight: 500; }
   button.link:hover { text-decoration: underline; background: none; }
-  button:disabled { opacity: .5; cursor: default; }
+  button[data-del-rec], button[data-del-stu], button[data-del-alert] { color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.sm { padding: 5px 10px; font-size: 12.5px; }
 
   input, select {
-    font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px;
-    border: 1px solid #ced4da; background: #fff; color: #212529;
+    font: inherit; font-size: 13.5px; padding: 8px 11px; border-radius: 9px;
+    border: 1px solid #d5dae3; background: #fff; color: var(--text);
   }
-  input:focus, select:focus { outline: 2px solid #a5d8ff; outline-offset: -1px; border-color: #4dabf7; }
-  label.f { display: block; font-size: 13px; color: #495057; margin-bottom: 4px; font-weight: 600; }
+  input:focus, select:focus { outline: 3px solid rgba(37,99,235,.15); outline-offset: 0; border-color: #7aa2f7; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
   .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
   .row > div { flex: 1 1 200px; }
   .row input, .row select { width: 100%; }
 
-  .note { background: #fff4e6; border: 1px solid #ffd8a8; border-left: 5px solid #f76707; border-radius: 10px; padding: 12px 16px; margin: 14px 0; font-size: 14px; }
-  code { background: #f1f3f5; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+  .note { background: var(--warn-soft); border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 14px; margin: 14px 0 0; font-size: 13px; color: #7c2d12; }
+  code { background: #f1f3f6; padding: 1px 6px; border-radius: 5px; font-size: 12px; }
 
-  details.cfg { margin-bottom: 8px; }
-  details.cfg summary { cursor: pointer; font-size: 14px; color: #1971c2; padding: 4px 0; }
+  details.cfg summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.cfg summary::-webkit-details-marker { display: none; }
+  details.cfg summary::after { content: "▾"; color: var(--faint); margin-left: auto; }
+  details.cfg[open] summary { margin-bottom: 12px; }
+
+  /* bo loc */
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .filters > div { flex: 1 1 180px; }
+  .filters select { width: 100%; }
+  .filters .flabel { flex: 0 0 auto; align-self: center; font-weight: 700; font-size: 13px; color: var(--muted); }
+  td select { padding: 4px 8px; font-size: 12.5px; max-width: 220px; }
+
+  /* lop dang diem danh */
+  .sess-card { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .sess-ico { width: 44px; height: 44px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-size: 22px; flex: none; }
+  .sess-main { flex: 1 1 260px; min-width: 0; }
+  .sess { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sess select { min-width: 240px; max-width: 100%; font-weight: 600; }
+  #sessionCard.active { border-color: #93b4f8; box-shadow: 0 0 0 4px rgba(37,99,235,.08); }
+
+  .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+  .toast { background: #fff; border: 1px solid #fecaca; border-left: 4px solid var(--bad); color: #7f1d1d; border-radius: 10px; padding: 10px 14px;
+           box-shadow: 0 10px 30px rgba(16,24,40,.14); font-size: 13.5px; cursor: pointer; animation: tin .2s ease-out; }
+  .toast strong { display: block; color: var(--bad); }
+  @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
   /* khu / khoa / lop */
-  .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+  .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
   .org .card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
-  .org .card h3 .cnt { color: #868e96; font-weight: 400; font-size: 13px; }
-  .org ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
-  .org li { display: flex; align-items: center; gap: 6px; padding: 5px 4px; border-bottom: 1px solid #f1f3f5; font-size: 14px; }
-  .org li .meta { color: #868e96; font-size: 12px; }
+  .org .card h3 .cnt { color: var(--faint); font-weight: 500; font-size: 12.5px; }
+  .org ul { list-style: none; margin: 0 0 12px; padding: 0; max-height: 240px; overflow: auto; }
+  .org li { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
+  .org li .meta { color: var(--faint); font-size: 12px; }
   .org li .grow { flex: 1; }
   .org .add { display: flex; gap: 6px; flex-wrap: wrap; }
   .org .add input, .org .add select { flex: 1 1 120px; min-width: 0; }
-  .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
-  .filters > div { flex: 1 1 180px; }
-  .filters select { width: 100%; }
-  .scope { font-size: 13px; color: #1971c2; background: #e7f5ff; border-radius: 999px; padding: 2px 10px; display: inline-block; }
-  td select { padding: 4px 6px; font-size: 13px; max-width: 220px; }
 
   /* bieu do theo gio */
-  .chart { display: flex; align-items: flex-end; gap: 4px; height: 140px; padding-top: 10px; }
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
   .chart .col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-  .chart .bar { width: 100%; background: #4dabf7; border-radius: 3px 3px 0 0; min-height: 2px; }
-  .chart .bar.zero { background: #e9ecef; }
-  .chart .cnt { font-size: 12px; color: #495057; font-weight: 600; height: 16px; }
-  .chart .hr { font-size: 11px; color: #868e96; }
+  .chart .bar { width: 100%; background: linear-gradient(180deg, #5b8def, var(--brand)); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .chart .bar.zero { background: #e9edf3; }
+  .chart .cnt { font-size: 11px; color: #3a4252; font-weight: 700; height: 16px; }
+  .chart .hr { font-size: 10.5px; color: var(--faint); }
 
   /* moi truong phong hoc */
-  .env { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
-  .envh { font-size: 15px; margin: 0 0 10px; }
-  .envnow { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
-  .envnow .big { font-size: 40px; font-weight: 700; line-height: 1; }
-  .envnow .lbl { font-size: 13px; color: #868e96; }
-  .envnow .mid { font-size: 24px; font-weight: 600; line-height: 1.1; }
-  .pill.warn { background: #fff4e6; color: #d9480f; border: 1px solid #ffd8a8; }
-  /* lop dang diem danh + thong bao */
-  .sess { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .sess select { max-width: 360px; }
-  #sessionCard.active { border-color: #4dabf7; box-shadow: 0 0 0 3px rgba(77,171,247,.15); }
-  .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
-  .toast { background: #fff5f5; border: 1px solid #ffa8a8; color: #c92a2a; border-radius: 10px; padding: 10px 14px;
-           box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: 14px; cursor: pointer; animation: tin .2s ease-out; }
-  .toast strong { display: block; }
-  @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-  .pill.off { background: #f1f3f5; color: #495057; border: 1px solid #dee2e6; }
-  .advice { font-size: 14px; color: #495057; margin: 8px 0 0; padding-left: 18px; }
+  .env { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; }
+  .envnow { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
+  .envnow .big { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+  .envnow .lbl { font-size: 12px; color: var(--muted); }
+  .envnow .mid { font-size: 24px; font-weight: 700; line-height: 1.1; }
+  .advice { font-size: 13px; color: #3a4252; margin: 8px 0 0; padding-left: 18px; }
   .envbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-  .seg { display: inline-flex; border: 1px solid #ced4da; border-radius: 8px; overflow: hidden; }
-  .seg button { border: none; border-radius: 0; padding: 5px 12px; }
-  .seg button + button { border-left: 1px solid #ced4da; }
-  .seg button.on { background: #1971c2; color: #fff; }
-  .ctitle { font-size: 14px; font-weight: 600; color: #212529; }
-  .ctitle span { font-weight: 400; color: #868e96; font-size: 13px; }
+  .seg { display: inline-flex; background: #f1f3f6; border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { border: none; border-radius: 7px; padding: 5px 12px; background: none; color: var(--muted); }
+  .seg button.on { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+  .ctitle { font-size: 13.5px; font-weight: 700; }
+  .ctitle span { font-weight: 400; color: var(--faint); font-size: 12.5px; }
   .echart { position: relative; height: 170px; }
   .echart svg { display: block; width: 100%; height: 100%; overflow: visible; }
   .echart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .tip { position: absolute; pointer-events: none; background: #212529; color: #fff; font-size: 12px; line-height: 1.4;
-         padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
-  table.flat { border: none; border-radius: 0; }
-  table.flat th, table.flat td { font-size: 14px; padding: 7px 10px; }
-  /* bang rong -> cuon ngang trong khung, khong keo ca trang */
-  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; }
-  .tw > table { min-width: 100%; }
-  .card .tw { border-radius: 0; }
+  .tip { position: absolute; pointer-events: none; background: #1d2433; color: #fff; font-size: 12px; line-height: 1.4;
+         padding: 6px 9px; border-radius: 7px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
+
+  .guide { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: #3a4252; }
 
   /* ---------- Dien thoai ---------- */
   @media (max-width: 640px) {
-    body { padding: 16px 12px 48px; }
-    h1 { font-size: 21px; line-height: 1.3; }
-    .sub { margin-bottom: 16px; font-size: 14px; }
-    h2 { font-size: 17px; margin-top: 26px; }
-    .card { padding: 12px; }
-    .bar { gap: 8px; }
-    .bar .sep { display: none; }
-    .bar .status { flex: 1 1 calc(100% - 24px); font-size: 13px; }
+    .wrap { padding: 0 12px 40px; }
+    .top-in { padding: 10px 12px 0; }
+    .sub { display: none; }
+    .chips { margin-left: 0; width: 100%; }
+    .chip { max-width: 100%; flex: 1 1 auto; }
+    .tab { padding-top: 12px; gap: 12px; }
+    .card { padding: 12px 14px; }
+    .card > .tw { margin: 0 -14px -12px; }
     .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
     .stat { padding: 10px 12px; }
-    .stat .label { font-size: 11px; }
-    .stat .value { font-size: 24px; }
-    .stat .hint { font-size: 12px; }
+    .stat .value { font-size: 22px; }
+    .stat .hint { font-size: 11px; }
     .row > div { flex-basis: 140px; }
-    .filters > div { flex-basis: 100%; }
-    th, td { padding: 8px 10px; font-size: 14px; white-space: nowrap; }
+    .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; padding: 10px; align-items: end; }
+    .filters .flabel { display: none; }
+    .filters label.f { font-size: 11px; margin-bottom: 3px; }
+    .filters select { padding: 6px 6px; font-size: 12.5px; }
+    .filters button { padding: 6px 8px; font-size: 12px; }
+    .chip .status { min-width: 0; }
+    .sess-card { gap: 10px; }
+    .sess-ico { display: none; }
+    th, td { padding: 8px 10px; white-space: nowrap; }
     td select { max-width: 160px; }
-    .envnow { gap: 16px; }
+    .sess select { min-width: 0; width: 100%; }
     .envnow .big { font-size: 32px; }
     .envnow .mid { font-size: 20px; }
     #envSummary { flex-basis: 100%; font-size: 12px; }
     .echart { height: 150px; }
     .chart { gap: 2px; }
-    .chart .cnt { font-size: 10px; }
+    .chart .cnt { font-size: 9px; }
     .chart .hr { font-size: 9px; }
     .chart .col:nth-child(even) .hr { visibility: hidden; }
   }
 </style>
 </head>
 <body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand-row">
+      <div class="logo">ĐD</div>
+      <div>
+        <h1>Điểm danh RFID</h1>
+        <p class="sub">Dữ liệu trực tiếp từ Firebase · ESP32 + RC522</p>
+      </div>
+      <div class="chips">
+        <span class="chip"><span class="dot" id="dot"></span><span class="status" id="status">Đang kết nối…</span></span>
+        <span class="chip"><span class="dot" id="espDot"></span><span class="status" id="espStatus">ESP32: chưa rõ</span></span>
+        <label class="toggle"><input type="checkbox" id="autoChk" checked> Tự cập nhật</label>
+        <button class="sm" id="refreshBtn">Làm mới</button>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="overview" class="on">Tổng quan<span class="badge" id="wrongBadge" hidden></span></button>
+      <button data-tab="students">Sinh viên</button>
+      <button data-tab="history">Lịch sử</button>
+      <button data-tab="env">Môi trường</button>
+      <button data-tab="settings">Cài đặt</button>
+    </nav>
+  </div>
+</header>
+
 <div class="wrap">
 
-<h1>Quản lý điểm danh sinh viên bằng RFID</h1>
-<p class="sub">Đọc dữ liệu trực tiếp từ Firebase Realtime Database do ESP32 gửi lên</p>
-
-<div class="bar">
-  <span class="dot" id="dot"></span>
-  <span class="status" id="status">Đang kết nối…</span>
-  <span class="sep"></span>
-  <span class="dot" id="espDot"></span>
-  <span class="status" id="espStatus">ESP32: chưa rõ</span>
-  <span class="spacer"></span>
-  <label style="font-size:14px;display:flex;align-items:center;gap:6px">
-    <input type="checkbox" id="autoChk" checked style="width:auto"> Tự cập nhật
-  </label>
-  <button id="refreshBtn">Làm mới</button>
-</div>
-
-<details class="cfg" id="cfgBox">
-  <summary>Cấu hình kết nối Firebase</summary>
-  <div class="card" style="margin-top:8px">
-    <div class="row">
-      <div style="flex:2 1 380px">
-        <label class="f" for="hostIn">Host (không có https:// và không có / ở cuối)</label>
-        <input id="hostIn" placeholder="xxx-default-rtdb.asia-southeast1.firebasedatabase.app">
-      </div>
-      <div>
-        <label class="f" for="authIn">Database secret (auth)</label>
-        <input id="authIn" type="password" placeholder="Để trống nếu rule là test mode">
-      </div>
-      <div style="flex:0 0 auto">
-        <button class="primary" id="saveCfgBtn">Lưu &amp; kết nối</button>
-      </div>
-    </div>
-    <div class="note" style="margin-bottom:0">
-      Thông tin này chỉ lưu trong trình duyệt của bạn (localStorage), không gửi đi đâu khác ngoài Firebase.
-      Secret nằm trong trang web client nên <strong>chỉ dùng cho đồ án/demo</strong>, không dùng cho hệ thống thật.
-    </div>
-  </div>
-</details>
-
-<div class="filters card">
+<div class="card filters" id="filterBar" style="margin-top:18px">
+  <span class="flabel">Lọc</span>
   <div>
     <label class="f" for="fArea">Khu</label>
     <select id="fArea"></select>
@@ -231,216 +275,257 @@
   </div>
 </div>
 
-<div class="card" id="sessionCard" style="margin-top:14px">
-  <label class="f" for="sessClass">Lớp đang điểm danh</label>
-  <div class="sess">
-    <select id="sessClass"></select>
-    <span id="sessMsg" style="font-size:13px;color:#868e96"></span>
+<!-- ================= TONG QUAN ================= -->
+<section class="tab" data-tab="overview">
+  <div class="card sess-card" id="sessionCard">
+    <div class="sess-ico">🎯</div>
+    <div class="sess-main">
+      <label class="f" for="sessClass">Lớp đang điểm danh</label>
+      <div class="sess">
+        <select id="sessClass"></select>
+        <span id="sessMsg" class="hint"></span>
+      </div>
+    </div>
+    <div class="hint" style="flex:1 1 300px">
+      Chọn 1 lớp: SV lớp khác (hoặc chưa xếp lớp) quẹt thẻ sẽ <strong>không được tính</strong>,
+      board báo <code>SAI LOP!</code> và trang này hiện thông báo.
+    </div>
   </div>
-  <div style="font-size:13px;color:#868e96;margin-top:6px">
-    Chọn 1 lớp: sinh viên lớp khác (hoặc chưa xếp lớp) quẹt thẻ sẽ <strong>không được tính điểm danh</strong>,
-    board báo <code>SAI LOP!</code> và dashboard hiện thông báo. Chọn “Không giới hạn lớp” để ai cũng điểm danh được.
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-h"><h3>Thống kê theo lớp</h3><span class="scope" id="classStatScope"></span></div>
+      <div class="tw"><table>
+        <thead>
+          <tr>
+            <th>Lớp</th><th>Khoa</th><th>Khu</th>
+            <th class="num">Sĩ số</th><th class="num">Có mặt</th><th class="num">Vắng</th><th class="num">Tỉ lệ</th>
+          </tr>
+        </thead>
+        <tbody id="classStatBody"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Lượt điểm danh theo giờ</h3></div>
+      <div class="chart" id="chart"></div>
+    </div>
   </div>
-  <h3 class="envh" style="margin-top:14px">Quét sai lớp gần đây</h3>
-  <div class="tw"><table class="flat">
-    <thead><tr><th style="width:170px">Thời gian</th><th>Sinh viên</th><th>Lớp của SV</th><th>Đang điểm danh lớp</th></tr></thead>
-    <tbody id="wrongBody"></tbody>
-  </table></div>
-</div>
-<div class="toasts" id="toasts"></div>
 
-<div class="stats" id="stats" style="margin-top:14px"></div>
-
-<h2>Môi trường phòng học</h2>
-<div class="env">
-  <div class="card" id="envNow"></div>
   <div class="card">
-    <h3 class="envh">Ngưỡng cảnh báo</h3>
+    <div class="card-h">
+      <h3>Quét sai lớp gần đây</h3>
+      <span class="spacer"></span>
+      <button class="danger sm" id="wrongClearBtn">Xoá tất cả</button>
+    </div>
+    <div class="tw"><table class="flat">
+      <thead><tr><th style="width:170px">Thời gian</th><th>Sinh viên</th><th>Lớp của SV</th><th>Đang điểm danh lớp</th><th style="width:60px"></th></tr></thead>
+      <tbody id="wrongBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= SINH VIEN ================= -->
+<section class="tab" data-tab="students" hidden>
+  <div class="card">
+    <div class="card-h"><h3>Thêm sinh viên</h3></div>
     <div class="row">
-      <div><label class="f" for="tMinIn">Nhiệt độ thấp nhất (°C)</label><input type="number" step="0.5" id="tMinIn"></div>
-      <div><label class="f" for="tMaxIn">Nhiệt độ cao nhất (°C)</label><input type="number" step="0.5" id="tMaxIn"></div>
+      <div style="flex:2 1 220px">
+        <label class="f" for="newName">Họ tên</label>
+        <input id="newName" placeholder="VD: Nguyễn Văn A">
+      </div>
+      <div style="flex:2 1 220px">
+        <label class="f" for="newClass">Lớp</label>
+        <select id="newClass"></select>
+      </div>
+      <div style="flex:0 0 auto;display:flex;gap:8px">
+        <button id="addStuBtn" class="primary" title="ESP32 vào chế độ đăng ký, quẹt thẻ để thêm">+ Thêm (quẹt thẻ)</button>
+        <button id="addManualBtn" title="Nhập UID thẻ bằng tay">Nhập UID tay</button>
+      </div>
     </div>
-    <div class="row" style="margin-top:10px">
-      <div><label class="f" for="hMinIn">Độ ẩm thấp nhất (%)</label><input type="number" step="1" id="hMinIn"></div>
-      <div><label class="f" for="hMaxIn">Độ ẩm cao nhất (%)</label><input type="number" step="1" id="hMaxIn"></div>
-    </div>
-    <label style="font-size:14px;display:flex;align-items:center;gap:6px;margin-top:12px">
-      <input type="checkbox" id="alarmIn" style="width:auto"> Bật còi + LED đỏ nhấp nháy trên board khi vượt ngưỡng
-    </label>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
-      <button class="primary" id="envSaveBtn">Lưu ngưỡng</button>
-      <button id="envDefaultBtn">Mặc định (QCVN 26:2016)</button>
-      <span id="envSaveMsg" style="font-size:13px;color:#868e96"></span>
-    </div>
-    <div style="font-size:13px;color:#868e96;margin-top:8px">ESP32 tự tải ngưỡng mới trong vòng 10 giây, lưu vào bộ nhớ trong — không cần nạp lại code.</div>
-  </div>
-</div>
-
-<div class="card" style="margin-top:14px">
-  <div class="envbar">
-    <div class="seg" id="envRange">
-      <button data-range="24">24 giờ</button><button data-range="168">7 ngày</button>
-    </div>
-    <span class="spacer"></span>
-    <span id="envSummary" style="font-size:13px;color:#495057"></span>
-  </div>
-  <div class="ctitle">Nhiệt độ (°C) <span>· vùng xanh = trong ngưỡng</span></div>
-  <div class="echart" id="tChart"></div>
-  <div class="ctitle" style="margin-top:14px">Độ ẩm (%) <span>· vùng xanh = trong ngưỡng</span></div>
-  <div class="echart" id="hChart"></div>
-  <div style="font-size:13px;color:#868e96;margin-top:6px">ESP32 lưu 1 điểm mỗi 5 phút, giữ 7 ngày gần nhất (node <code>envLog</code>).</div>
-</div>
-
-<div class="card" style="margin-top:14px">
-  <h3 class="envh">Cảnh báo gần đây</h3>
-  <div class="tw"><table class="flat">
-    <thead><tr><th style="width:170px">Thời gian</th><th>Sự kiện</th><th class="num" style="width:110px">Nhiệt độ</th><th class="num" style="width:100px">Độ ẩm</th></tr></thead>
-    <tbody id="alertBody"></tbody>
-  </table></div>
-</div>
-
-<h2>Thống kê theo lớp <span class="scope" id="classStatScope"></span></h2>
-<div class="tw"><table>
-  <thead>
-    <tr>
-      <th>Lớp</th>
-      <th>Khoa</th>
-      <th>Khu</th>
-      <th class="num" style="width:90px">Sĩ số</th>
-      <th class="num" style="width:90px">Có mặt</th>
-      <th class="num" style="width:90px">Vắng</th>
-      <th class="num" style="width:90px">Tỉ lệ</th>
-    </tr>
-  </thead>
-  <tbody id="classStatBody"></tbody>
-</table></div>
-
-<h2>Danh sách sinh viên <span class="scope" id="rosterScope"></span></h2>
-<div class="card" style="margin-bottom:12px">
-  <div class="row">
-    <div style="flex:2 1 220px">
-      <label class="f" for="newName">Họ tên sinh viên mới</label>
-      <input id="newName" placeholder="VD: Nguyễn Văn A">
-    </div>
-    <div style="flex:2 1 220px">
-      <label class="f" for="newClass">Lớp</label>
-      <select id="newClass"></select>
-    </div>
-    <div style="flex:0 0 auto">
-      <button id="addStuBtn" class="primary" title="ESP32 vào chế độ đăng ký, quẹt thẻ để thêm">+ Thêm sinh viên (quẹt thẻ)</button>
-      <button id="addManualBtn" title="Nhập UID thẻ bằng tay">Nhập UID tay</button>
+    <div class="hint" style="margin-top:8px">ESP32 tự tải danh sách về, không cần nạp lại code. Bấm vào tên để sửa, đổi lớp ngay trong bảng.</div>
+    <div id="enrollBox" style="display:none;margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--brand-soft);border:1px solid #bcd0fb;gap:12px;align-items:center;flex-wrap:wrap">
+      <span id="enrollMsg" style="flex:1 1 auto"></span>
+      <button id="enrollCancelBtn" class="sm">Huỷ</button>
     </div>
   </div>
-  <div style="color:#868e96; font-size:13px; margin-top:8px">
-    Danh sách nằm trên Firebase — ESP32 tự tải về, không cần nạp lại code. Bấm vào tên để sửa, đổi lớp ngay trong bảng.
-  </div>
-</div>
-<div id="enrollBox" style="display:none;margin:0 0 12px;padding:12px 14px;border-radius:8px;background:#e7f5ff;border:1px solid #74c0fc;gap:12px;align-items:center;flex-wrap:wrap">
-  <span id="enrollMsg" style="flex:1 1 auto"></span>
-  <button id="enrollCancelBtn" class="secondary">Huỷ</button>
-</div>
-<div class="tw"><table>
-  <thead>
-    <tr>
-      <th style="width:48px">#</th>
-      <th>Họ tên</th>
-      <th>Lớp · Khoa · Khu</th>
-      <th class="mono">UID thẻ</th>
-      <th style="width:120px">Trạng thái</th>
-      <th style="width:170px">Giờ điểm danh</th>
-      <th style="width:90px"></th>
-    </tr>
-  </thead>
-  <tbody id="stuBody"></tbody>
-</table></div>
 
-<h2>Lịch sử điểm danh</h2>
-<div class="row" style="margin-bottom:12px">
-  <div style="flex:0 0 190px">
-    <label class="f" for="dateIn">Ngày</label>
-    <input type="date" id="dateIn">
-  </div>
-  <div style="flex:0 0 auto">
-    <label class="f">&nbsp;</label>
-    <button id="allDatesBtn">Xem tất cả ngày</button>
-  </div>
-  <div style="flex:1 1 220px">
-    <label class="f" for="searchIn">Tìm theo tên hoặc UID</label>
-    <input id="searchIn" placeholder="Nhập để tìm…">
-  </div>
-  <div style="flex:0 0 auto">
-    <label class="f">&nbsp;</label>
-    <button id="csvBtn">Xuất CSV</button>
-  </div>
-  <div style="flex:0 0 auto">
-    <label class="f">&nbsp;</label>
-    <button class="danger" id="clearBtn">Xoá toàn bộ dữ liệu</button>
-  </div>
-</div>
-<div class="tw"><table>
-  <thead>
-    <tr>
-      <th style="width:48px">#</th>
-      <th style="width:180px">Thời gian</th>
-      <th>Họ tên</th>
-      <th>Lớp</th>
-      <th class="mono">UID</th>
-      <th style="width:110px" class="num">Nhiệt độ</th>
-      <th style="width:100px" class="num">Độ ẩm</th>
-      <th style="width:70px"></th>
-    </tr>
-  </thead>
-  <tbody id="logBody"></tbody>
-</table></div>
-
-<h2>Số lượt điểm danh theo giờ</h2>
-<div class="card">
-  <div class="chart" id="chart"></div>
-</div>
-
-<h2>Quản lý Khu · Khoa · Lớp</h2>
-<div class="org">
   <div class="card">
-    <h3>Khu <span class="cnt" id="areaCnt"></span></h3>
-    <ul id="areaList"></ul>
-    <div class="add">
-      <input id="areaName" placeholder="Tên khu, VD: Khu A">
-      <button class="primary" id="areaAddBtn">Thêm</button>
-    </div>
+    <div class="card-h"><h3>Danh sách sinh viên</h3><span class="scope" id="rosterScope"></span></div>
+    <div class="tw"><table>
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th>Họ tên</th>
+          <th>Lớp · Khoa · Khu</th>
+          <th class="mono">UID thẻ</th>
+          <th style="width:110px">Trạng thái</th>
+          <th style="width:130px">Giờ điểm danh</th>
+          <th style="width:70px"></th>
+        </tr>
+      </thead>
+      <tbody id="stuBody"></tbody>
+    </table></div>
   </div>
-  <div class="card">
-    <h3>Khoa <span class="cnt" id="facCnt"></span></h3>
-    <ul id="facList"></ul>
-    <div class="add">
-      <input id="facName" placeholder="Tên khoa, VD: CNTT">
-      <select id="facArea"></select>
-      <button class="primary" id="facAddBtn">Thêm</button>
-    </div>
-  </div>
-  <div class="card">
-    <h3>Lớp <span class="cnt" id="classCnt"></span></h3>
-    <ul id="classList"></ul>
-    <div class="add">
-      <input id="className" placeholder="Tên lớp, VD: DHTH17A">
-      <select id="classFac"></select>
-      <button class="primary" id="classAddBtn">Thêm</button>
-    </div>
-  </div>
-</div>
+</section>
 
-<h2>Hướng dẫn nhanh</h2>
-<div class="card">
-  <ol style="margin:0; padding-left:22px">
-    <li><strong>Nối WiFi cho board:</strong> giữ nút <strong>BOOT</strong> khoảng <strong>3 giây</strong> → board phát WiFi tên <code>DiemDanh-Setup</code> (mật khẩu <code>12345678</code>). Dùng điện thoại nối vào, trang cấu hình tự hiện ra, chọn WiFi và nhập mật khẩu.</li>
-    <li><strong>Tạo Khu → Khoa → Lớp</strong> ở mục "Quản lý Khu · Khoa · Lớp" (cuối trang).</li>
-    <li><strong>Thêm sinh viên:</strong> nhập họ tên, chọn lớp, bấm <strong>+ Thêm sinh viên (quẹt thẻ)</strong> → ESP32 vào chế độ đăng ký → quẹt thẻ. (Hoặc bấm nhanh nút <strong>BOOT</strong> trên board, thẻ có tên tạm <em>SV n</em> và chưa có lớp — sửa trong bảng.)</li>
-    <li><strong>Xem theo khu / khoa / lớp:</strong> chọn ở thanh lọc phía trên — thống kê, danh sách, lịch sử, biểu đồ và file CSV đều lọc theo.</li>
-    <li><strong>Điểm danh theo lớp:</strong> chọn lớp ở ô “Lớp đang điểm danh”. Board áp dụng trong vòng ~3 giây; SV lớp khác quẹt thẻ sẽ bị báo sai lớp.</li>
-    <li>Quẹt thẻ đã đăng ký → bản ghi hiện ra ở bảng Lịch sử gần như ngay lập tức (trang nhận cập nhật trực tiếp từ Firebase).</li>
-    <li>Cả hai việc trên <strong>không cần nạp lại code</strong>. Mất điện cũng không mất cấu hình.</li>
-  </ol>
-</div>
+<!-- ================= LICH SU ================= -->
+<section class="tab" data-tab="history" hidden>
+  <div class="card">
+    <div class="row">
+      <div style="flex:0 0 180px">
+        <label class="f" for="dateIn">Ngày</label>
+        <input type="date" id="dateIn">
+      </div>
+      <div style="flex:0 0 auto">
+        <button id="allDatesBtn">Tất cả ngày</button>
+      </div>
+      <div style="flex:1 1 220px">
+        <label class="f" for="searchIn">Tìm theo tên hoặc UID</label>
+        <input id="searchIn" placeholder="Nhập để tìm…">
+      </div>
+      <div style="flex:0 0 auto;display:flex;gap:8px">
+        <button id="csvBtn">Xuất CSV</button>
+        <button class="danger" id="clearBtn">Xoá toàn bộ</button>
+      </div>
+    </div>
+    <div class="tw" style="margin-top:14px"><table>
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th style="width:170px">Thời gian</th>
+          <th>Họ tên</th>
+          <th>Lớp</th>
+          <th class="mono">UID</th>
+          <th style="width:100px" class="num">Nhiệt độ</th>
+          <th style="width:90px" class="num">Độ ẩm</th>
+          <th style="width:60px"></th>
+        </tr>
+      </thead>
+      <tbody id="logBody"></tbody>
+    </table></div>
+  </div>
+</section>
 
+<!-- ================= MOI TRUONG ================= -->
+<section class="tab" data-tab="env" hidden>
+  <div class="env">
+    <div class="card" id="envNow"></div>
+    <div class="card">
+      <h3 class="envh" style="margin-bottom:10px">Ngưỡng cảnh báo</h3>
+      <div class="row">
+        <div><label class="f" for="tMinIn">Nhiệt độ thấp nhất (°C)</label><input type="number" step="0.5" id="tMinIn"></div>
+        <div><label class="f" for="tMaxIn">Nhiệt độ cao nhất (°C)</label><input type="number" step="0.5" id="tMaxIn"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label class="f" for="hMinIn">Độ ẩm thấp nhất (%)</label><input type="number" step="1" id="hMinIn"></div>
+        <div><label class="f" for="hMaxIn">Độ ẩm cao nhất (%)</label><input type="number" step="1" id="hMaxIn"></div>
+      </div>
+      <label class="toggle" style="margin-top:12px;font-size:13.5px">
+        <input type="checkbox" id="alarmIn"> Bật còi + LED đỏ trên board khi vượt ngưỡng
+      </label>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+        <button class="primary" id="envSaveBtn">Lưu ngưỡng</button>
+        <button id="envDefaultBtn">Mặc định (QCVN 26:2016)</button>
+        <span id="envSaveMsg" class="hint"></span>
+      </div>
+      <div class="hint" style="margin-top:8px">ESP32 tự tải ngưỡng mới trong vòng 10 giây.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="envbar">
+      <div class="seg" id="envRange">
+        <button data-range="24">24 giờ</button><button data-range="168">7 ngày</button>
+      </div>
+      <span class="spacer"></span>
+      <span id="envSummary" class="hint"></span>
+    </div>
+    <div class="ctitle">Nhiệt độ (°C) <span>· vùng xanh = trong ngưỡng</span></div>
+    <div class="echart" id="tChart"></div>
+    <div class="ctitle" style="margin-top:14px">Độ ẩm (%) <span>· vùng xanh = trong ngưỡng</span></div>
+    <div class="echart" id="hChart"></div>
+    <div class="hint" style="margin-top:6px">1 điểm mỗi 5 phút, giữ 7 ngày gần nhất.</div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Cảnh báo môi trường gần đây</h3></div>
+    <div class="tw"><table class="flat">
+      <thead><tr><th style="width:170px">Thời gian</th><th>Sự kiện</th><th class="num" style="width:100px">Nhiệt độ</th><th class="num" style="width:90px">Độ ẩm</th></tr></thead>
+      <tbody id="alertBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= CAI DAT ================= -->
+<section class="tab" data-tab="settings" hidden>
+  <div class="card">
+    <div class="card-h"><h3>Khu · Khoa · Lớp</h3></div>
+    <div class="org">
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Khu <span class="hint" id="areaCnt"></span></h3>
+        <ul id="areaList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
+        <div class="add">
+          <input id="areaName" placeholder="Tên khu, VD: Khu A">
+          <button class="primary" id="areaAddBtn">Thêm</button>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Khoa <span class="hint" id="facCnt"></span></h3>
+        <ul id="facList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
+        <div class="add">
+          <input id="facName" placeholder="Tên khoa, VD: CNTT">
+          <select id="facArea"></select>
+          <button class="primary" id="facAddBtn">Thêm</button>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Lớp <span class="hint" id="classCnt"></span></h3>
+        <ul id="classList" style="list-style:none;margin:0 0 12px;padding:0;max-height:240px;overflow:auto"></ul>
+        <div class="add">
+          <input id="className" placeholder="Tên lớp, VD: DHTH17A">
+          <select id="classFac"></select>
+          <button class="primary" id="classAddBtn">Thêm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <details class="cfg card" id="cfgBox">
+    <summary>Kết nối Firebase</summary>
+    <div class="row">
+      <div style="flex:2 1 380px">
+        <label class="f" for="hostIn">Host (không có https:// và không có / ở cuối)</label>
+        <input id="hostIn" placeholder="xxx-default-rtdb.asia-southeast1.firebasedatabase.app">
+      </div>
+      <div>
+        <label class="f" for="authIn">Database secret (auth)</label>
+        <input id="authIn" type="password" placeholder="Để trống nếu rule là test mode">
+      </div>
+      <div style="flex:0 0 auto">
+        <button class="primary" id="saveCfgBtn">Lưu &amp; kết nối</button>
+      </div>
+    </div>
+    <div class="note">
+      Chỉ lưu trong trình duyệt này (localStorage). Secret nằm trong trang web nên <strong>chỉ dùng cho đồ án/demo</strong>.
+    </div>
+  </details>
+
+  <div class="card">
+    <div class="card-h"><h3>Hướng dẫn nhanh</h3></div>
+    <ol class="guide">
+      <li><strong>Nối WiFi cho board:</strong> giữ nút <strong>BOOT</strong> ~3 giây → board phát WiFi <code>DiemDanh-Setup</code> (mật khẩu <code>12345678</code>), nối điện thoại vào, chọn WiFi và nhập mật khẩu.</li>
+      <li><strong>Tạo Khu → Khoa → Lớp</strong> ở mục phía trên.</li>
+      <li><strong>Thêm sinh viên</strong> (tab Sinh viên): nhập tên, chọn lớp, bấm <strong>+ Thêm (quẹt thẻ)</strong> rồi quẹt thẻ. Hoặc bấm nhanh nút <strong>BOOT</strong> trên board — thẻ có tên tạm <em>SV n</em>, sửa lại trong bảng.</li>
+      <li><strong>Điểm danh theo lớp:</strong> chọn ở ô “Lớp đang điểm danh” (tab Tổng quan). Board áp dụng trong ~3 giây.</li>
+      <li><strong>Lọc theo khu / khoa / lớp</strong> bằng thanh Lọc — thống kê, danh sách, lịch sử và CSV đều lọc theo.</li>
+      <li>Bản ghi hiện ra gần như ngay khi quẹt thẻ. Mọi thay đổi <strong>không cần nạp lại code</strong>.</li>
+    </ol>
+  </div>
+</section>
+
+<div class="toasts" id="toasts"></div>
 </div>
 
 <script src="config.js"></script>
@@ -582,6 +667,7 @@ function fetchDataNow() {
   if (!cfg.host) {
     setStatus("err", "Chưa cấu hình host Firebase — mở phần Cấu hình kết nối ở trên.");
     $("cfgBox").open = true;
+    showTab("settings");
     return Promise.resolve();
   }
   setStatus("", "Đang tải dữ liệu…");
@@ -982,16 +1068,39 @@ function renderSession() {
 
   var body = $("wrongBody");
   if (!classAlertList.length) {
-    body.innerHTML = '<tr><td colspan="4" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>';
+    $("wrongClearBtn").disabled = true;
+    $("wrongBadge").hidden = true;
     return;
   }
+  $("wrongClearBtn").disabled = false;
+  var today = todayISO();
+  var nToday = classAlertList.filter(function (a) { return a.ts && isoOf(a.ts) === today; }).length;
+  $("wrongBadge").textContent = nToday;
+  $("wrongBadge").hidden = !nToday;
   body.innerHTML = classAlertList.slice(0, 10).map(function (a) {
     return "<tr><td>" + fmtDateTime(a.ts) + "</td><td>" + esc(nameOf(a.uid, a.name)) +
       ' <span class="mono" style="color:#868e96">' + esc(fmtUID(a.uid)) + "</span></td><td>" +
       (a.cls ? esc(classNameOf(a.cls)) : '<span class="pill no">chưa xếp lớp</span>') + "</td><td>" +
-      esc(classNameOf(a.session)) + "</td></tr>";
+      esc(classNameOf(a.session)) + "</td>" +
+      '<td><button class="link" data-del-alert="' + esc(a.key) + '">Xoá</button></td></tr>';
   }).join("");
 }
+
+$("wrongBody").addEventListener("click", function (e) {
+  var key = e.target.getAttribute && e.target.getAttribute("data-del-alert");
+  if (!key) return;
+  e.target.disabled = true;
+  dbDelete("/classAlerts/" + encodeURIComponent(key))
+    .then(fetchData)
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); e.target.disabled = false; });
+});
+$("wrongClearBtn").addEventListener("click", function () {
+  if (!confirm("Xoá toàn bộ lịch sử quét sai lớp? Không thể hoàn tác.")) return;
+  dbDelete("/classAlerts")
+    .then(fetchData)
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); });
+});
 
 $("sessClass").addEventListener("change", function () {
   var cid = this.value;
@@ -1886,6 +1995,23 @@ $("envRange").addEventListener("click", function (e) {
   fetchEnv();
 });
 window.addEventListener("resize", function () { renderEnvCharts(); });
+
+// ---------- Tab ----------
+var TAB_FILTER = { overview: true, students: true, history: true };
+function showTab(name) {
+  if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = "overview";
+  document.querySelectorAll(".tab").forEach(function (t) { t.hidden = t.getAttribute("data-tab") !== name; });
+  document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+  $("filterBar").hidden = !TAB_FILTER[name];
+  $("filterBar").style.display = TAB_FILTER[name] ? "" : "none";
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "env") renderEnvCharts();      // bieu do can do rong that, tab an thi rong = 0
+}
+$("tabs").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.getAttribute("data-tab"));
+});
+showTab(location.hash.slice(1) || "overview");
 
 function setAuto(on) {
   if (timer) { clearInterval(timer); timer = null; }
