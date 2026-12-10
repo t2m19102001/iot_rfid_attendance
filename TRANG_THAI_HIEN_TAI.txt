@@ -1,0 +1,63 @@
+===============================================================
+ TRANG THAI DU AN - DIEM DANH RFID (ESP32 + RC522)
+ Cap nhat: 07/12/2026 23:28
+===============================================================
+
+PHAN CUNG DA CHAY
+---------------------------------------------------------------
+  LCD1602 I2C   GPIO21/22      OK  - dia chi 0x27
+  DHT22         GPIO13         OK  - ~31.7 C / ~73 %
+  RC522         GPIO5/18/23/19/4  OK - doc duoc the
+  WiFi          "CHI NGUYEN"   OK  - IP 192.168.2.66
+  NTP                          OK  - gio GMT+7
+  Firebase                     OK  - heartbeat + students
+
+MAY TINH
+---------------------------------------------------------------
+  Chip USB-Serial : CP2102 (VID_10C4 / PID_EA60)
+  Cong            : COM3
+  Driver          : CP210x 11.6.0.420 - DA CAI
+  Firmware        : esp32_full_0x0.bin - DA NAP, hash verified
+  Board           : ESP32-D0WD-V3 rev 3.1, flash 4MB
+  MAC             : 70:4B:CA:7A:07:74
+
+THE DA DANG KY
+---------------------------------------------------------------
+  UID F3 68 0D 39  ->  key "F3680D39"  ->  ten tam "SV 1"
+  Da luu trong NVS cua board VA tren Firebase.
+
+NGUYEN NHAN LOI RC522 (da khac phuc)
+---------------------------------------------------------------
+  Day di vong qua breadboard. Hai dau (RC522 va ESP32) deu dung,
+  loi nam o doan day trung gian. Dau lai day la chay.
+
+CON LAI CHUA LAM
+---------------------------------------------------------------
+  1. Quet the de tao ban ghi diem danh that (chua thu lan nao).
+     - Mong doi: LCD "SV 1 / Diem danh OK", LED xanh, buzzer 1 tieng,
+       Serial in "Firebase response code: 200".
+  2. Quet lai lan 2 de kiem tra chong diem danh trung
+     - Mong doi: LCD "Da diem danh roi", KHONG tao ban ghi moi.
+  3. Quet the la (chua dang ky) de kiem tra tu choi
+     - Mong doi: LCD "The khong hop le", LED do, buzzer 2 tieng.
+  4. Mo dashboard.html -> doi ten "SV 1" thanh ten that.
+  5. Xoa ban ghi cu tu mo phong Wokwi trong node attendance:
+     key "-P7uFM1I9gr39XpRcNmo" (Le Van C, 24 C, 40 %).
+
+LENH HAY DUNG
+---------------------------------------------------------------
+  Xem Serial:
+      python -m serial.tools.miniterm COM3 115200
+  Nap lai firmware:
+      powershell -ExecutionPolicy Bypass -File .\nap_esp32.ps1
+  Cai lai driver (neu doi may):
+      powershell -ExecutionPolicy Bypass -File .\cai_driver_cp210x.ps1
+
+LUU Y THAO TAC NUT BOOT
+---------------------------------------------------------------
+  Bam nhanh  -> BAT/TAT che do dang ky the (la cong tac, khong
+                phai nut thoat). Dang o che do diem danh ma bam
+                se VAO che do dang ky.
+  Giu 3 giay -> mo trang cau hinh WiFi "DiemDanh-Setup".
+  Khoi dong lai board -> luon ve che do diem danh.
+===============================================================

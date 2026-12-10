@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiểm tra quét thẻ — ESP32 RFID</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1d2125; --muted: #6b7280;
+    --ok: #12805c; --ok-bg: #e6f6ef; --warn: #a15c00; --warn-bg: #fff4e0;
+    --err: #c0262d; --err-bg: #fdecec; --info: #1f5fbf; --info-bg: #e8f0fc;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; min-width: 220px; }
+  header h1 small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 40px; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #b8bec6; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--info); border-color: var(--info); color: #fff; }
+  button.danger { color: var(--err); }
+  .conn { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #c4c9d0; }
+  .dot.on { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  .banner { border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
+  .banner.err { background: var(--err-bg); color: var(--err); }
+  .banner.info { background: var(--info-bg); color: var(--info); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .stat .v { font-size: 18px; font-weight: 650; margin-top: 2px; }
+  .stat .s { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+  .v.ok { color: var(--ok); } .v.err { color: var(--err); } .v.warn { color: var(--warn); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 20px; overflow: hidden; }
+  section > h2 { font-size: 15px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  section > h2 span { font-weight: 400; color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: #fafbfc; }
+  tr:last-child td { border-bottom: none; }
+  td.mono, .mono { font-family: var(--mono); font-size: 13px; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-warn { background: var(--warn-bg); color: var(--warn); }
+  .b-err { background: var(--err-bg); color: var(--err); }
+  .b-info { background: var(--info-bg); color: var(--info); }
+  .b-mute { background: #eef0f3; color: var(--muted); }
+  .sub { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+  #log { margin: 0; padding: 12px 16px; height: 280px; overflow: auto; background: #111418; color: #d6dbe1; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+  #log .e { color: #7fb4ff; }
+  #log .x { color: #ff8a8a; }
+  details summary { cursor: pointer; }
+  .help { font-size: 14px; color: var(--muted); padding: 12px 16px; }
+  .help ol { margin: 6px 0 0; padding-left: 20px; }
+  @media (max-width: 700px) { th:nth-child(1), td:nth-child(1) { display: none; } main { padding: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kiểm tra quét thẻ RFID
+    <small>Kết nối ESP32 qua cáp USB · xem từng lần quét có được lưu không</small>
+  </h1>
+  <div class="conn"><span class="dot" id="dot"></span><span id="connText">Chưa kết nối</span></div>
+  <button class="primary" id="btnConnect">Kết nối ESP32</button>
+</header>
+
+<main>
+  <div class="banner err" id="noSerial" hidden>
+    Trình duyệt này không hỗ trợ Web Serial. Hãy mở file này bằng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b> trên máy tính.
+  </div>
+  <div class="banner info" id="hint">
+    Cắm ESP32 vào máy, bấm <b>Kết nối ESP32</b> và chọn cổng <b>CP210x (COM3)</b>. Phải tắt các chương trình khác đang mở cổng COM
+    (Arduino Serial Monitor, miniterm, trang esptool…) trước khi kết nối.
+  </div>
+
+  <div class="grid">
+    <div class="stat"><div class="k">Đầu đọc RC522</div><div class="v" id="sRfid">—</div><div class="s" id="sRfidSub"></div></div>
+    <div class="stat"><div class="k">WiFi</div><div class="v" id="sWifi">—</div><div class="s" id="sWifiSub"></div></div>
+    <div class="stat"><div class="k">Firebase</div><div class="v" id="sFb">—</div><div class="s" id="sFbSub"></div></div>
+    <div class="stat"><div class="k">Sinh viên trên board</div><div class="v" id="sStud">—</div><div class="s" id="sStudSub"></div></div>
+    <div class="stat"><div class="k">Chờ gửi (hàng đợi)</div><div class="v" id="sPend">—</div><div class="s" id="sPendSub"></div></div>
+    <div class="stat"><div class="k">Chế độ</div><div class="v" id="sMode">—</div><div class="s" id="sModeSub"></div></div>
+  </div>
+
+  <div class="toolbar">
+    <button id="btnStatus" disabled>Làm mới trạng thái</button>
+    <button id="btnEnroll" disabled>Bật/tắt chế độ đăng ký thẻ</button>
+    <button id="btnTest" disabled>Thử LED &amp; còi</button>
+    <button id="btnRfid" disabled>Chẩn đoán RC522</button>
+    <button id="btnFind" disabled>Dò chân LED/còi</button>
+    <button id="btnBuzLow" disabled title="Dùng khi module còi 3 chân kêu liên tục lúc không quét">Còi kêu liên tục? Đảo mức</button>
+    <button id="btnReset" class="danger" disabled>Khởi động lại board</button>
+    <button id="btnClear">Xoá danh sách quét</button>
+  </div>
+
+  <div class="banner info" id="testMsg" hidden></div>
+
+  <section>
+    <h2>Các lần quét thẻ <span id="scanCount">0 lần</span></h2>
+    <table>
+      <thead><tr><th>Giờ</th><th>Thẻ (UID)</th><th>Kết quả trên board</th><th>Gửi Firebase</th><th>Kiểm tra lại trên Firebase</th></tr></thead>
+      <tbody id="scanBody"></tbody>
+    </table>
+    <div class="empty" id="scanEmpty">Chưa có lần quét nào. Kết nối board rồi đưa thẻ lại gần RC522.</div>
+  </section>
+
+  <section>
+    <h2>Danh sách thẻ đang lưu trên board <span id="rosterNote"></span></h2>
+    <table>
+      <thead><tr><th>#</th><th>UID</th><th>Tên</th></tr></thead>
+      <tbody id="rosterBody"></tbody>
+    </table>
+    <div class="empty" id="rosterEmpty">Chưa có dữ liệu — kết nối board để tải.</div>
+  </section>
+
+  <section>
+    <details>
+      <summary style="padding:12px 16px;font-weight:600">Nhật ký Serial (log gốc từ board)</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+
+  <section>
+    <div class="help">
+      <b>Cách đọc kết quả</b>
+      <ol>
+        <li><b>Quét thẻ mà không có dòng mới nào</b>: board không nhận được thẻ. Kiểm tra ô RC522, thử thẻ 13.56 MHz (MIFARE) và áp sát hơn.</li>
+        <li><b>“Thẻ chưa đăng ký”</b>: bấm <i>Bật/tắt chế độ đăng ký thẻ</i> (hoặc bấm nhanh nút BOOT), quét thẻ một lần, rồi tắt chế độ đăng ký.</li>
+        <li><b>“Đã lưu” + “Có trong database”</b>: bản ghi đã nằm trên Firebase, dashboard sẽ thấy.</li>
+        <li><b>“Đang gửi…”</b> chỉ hiện chốc lát: board ghi nhận thẻ ngay, phần gửi Firebase chạy nền nên không làm lỡ lần quét tiếp theo. Nếu mất mạng thì hiện <b>“Chờ có mạng”</b> và board tự gửi bù sau.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script>
+"use strict";
+
+// Trung voi firebaseHost / firebaseAuth trong sketch.ino va dashboard.html
+var FB_HOST = (window.FB_CONFIG && window.FB_CONFIG.host) || "";   // tu config.js
+var FB_AUTH = (window.FB_CONFIG && window.FB_CONFIG.auth) || "";
+
+var $ = function (id) { return document.getElementById(id); };
+
+var port = null, reader = null, writer = null, keepReading = false;
+var scans = [];      // [{id, time, uid, mode, name, res, code, key, wifi, verify, verifyNote}]
+var nextId = 1;
+var devStatus = null;
+
+// ---------- Tien ich ----------
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+  });
+}
+function fmtUID(k) { return String(k || "").replace(/(.{2})(?=.)/g, "$1 "); }
+function fmtTime(d) { return d.toLocaleTimeString("vi-VN", { hour12: false }); }
+function fbURL(path) { return "https://" + FB_HOST + path + ".json?auth=" + encodeURIComponent(FB_AUTH); }
+function badge(cls, text) { return '<span class="badge ' + cls + '">' + esc(text) + "</span>"; }
+
+function setConn(kind, text) {
+  $("dot").className = "dot" + (kind === "ok" ? " on" : kind === "err" ? " err" : "");
+  $("connText").textContent = text;
+  var on = kind === "ok";
+  $("btnConnect").textContent = on ? "Ngắt kết nối" : "Kết nối ESP32";
+  $("btnConnect").className = on ? "" : "primary";
+  ["btnStatus", "btnEnroll", "btnTest", "btnRfid", "btnFind", "btnBuzLow", "btnReset"].forEach(function (id) { $(id).disabled = !on; });
+}
+
+// ---------- Nhat ky ----------
+var logLines = [];
+function addLog(line, cls) {
+  logLines.push({ line: line, cls: cls || "" });
+  if (logLines.length > 600) logLines.splice(0, logLines.length - 600);
+  var el = $("log");
+  var stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  var div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = line;
+  el.appendChild(div);
+  while (el.childNodes.length > 600) el.removeChild(el.firstChild);
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+
+// ---------- Ket noi Web Serial ----------
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    // Giu nguyen board dang chay (khong reset, khong vao che do nap)
+    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+    writer = port.writable.getWriter();
+    setConn("ok", "Đã kết nối");
+    $("hint").hidden = true;
+    keepReading = true;
+    readLoop();
+    setTimeout(function () { send("STATUS"); }, 300);
+  } catch (err) {
+    if (err && err.name === "NotFoundError") return;   // nguoi dung dong hop chon cong
+    setConn("err", "Lỗi: " + (err && err.message ? err.message : err));
+    if (String(err).indexOf("Failed to open") >= 0) {
+      setConn("err", "Cổng COM đang bị chương trình khác dùng");
+    }
+    port = null;
+  }
+}
+
+async function disconnect() {
+  keepReading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) { writer.releaseLock(); writer = null; } } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = null;
+  setConn("", "Chưa kết nối");
+}
+
+async function readLoop() {
+  var decoder = new TextDecoder();
+  var buf = "";
+  while (port && port.readable && keepReading) {
+    reader = port.readable.getReader();
+    try {
+      while (true) {
+        var r = await reader.read();
+        if (r.done) break;
+        buf += decoder.decode(r.value, { stream: true });
+        var idx;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          handleLine(buf.slice(0, idx).replace(/\r$/, ""));
+          buf = buf.slice(idx + 1);
+        }
+      }
+    } catch (err) {
+      addLog("[Mất kết nối: " + err.message + "]", "x");
+      keepReading = false;
+    } finally {
+      try { reader.releaseLock(); } catch (e) {}
+    }
+  }
+  if (port && !keepReading) {
+    try { if (writer) { writer.releaseLock(); writer = null; } } catch (e) {}
+    try { await port.close(); } catch (e) {}
+    port = null;
+    setConn("err", "Mất kết nối với board (rút cáp?)");
+  }
+}
+
+async function send(cmd) {
+  if (!writer) return;
+  await writer.write(new TextEncoder().encode(cmd + "\n"));
+}
+
+async function resetBoard() {
+  if (!port) return;
+  // EN xuong thap qua RTS, IO0 giu muc cao qua DTR -> khoi dong lai binh thuong
+  await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+  await new Promise(function (r) { setTimeout(r, 150); });
+  await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+  addLog("[Đã gửi lệnh khởi động lại board]", "e");
+}
+
+// ---------- Xu ly du lieu tu board ----------
+function handleLine(line) {
+  // Su kien co the nam giua dong, hoac mat chu "@EV " neu goi USB bi loi (64 byte 0xFF)
+  var at = line.indexOf("@EV ");
+  var js = at >= 0 ? at + 4 : line.indexOf('{"t":"');
+  if (js >= 0) {
+    if (at > 0) addLog(line.slice(0, at), "");
+    addLog(at >= 0 ? line.slice(at) : line, "e");
+    var ev;
+    try { ev = JSON.parse(line.slice(js)); } catch (e) { return; }
+    handleEvent(ev);
+    return;
+  }
+  addLog(line, /loi|KHONG|MAT KET NOI|Guru|panic|Brownout/i.test(line) ? "x" : "");
+  if (line.indexOf("rst:") === 0) { devStatus = null; renderStatus(); }
+}
+
+function latestScan(uid, pred) {
+  for (var i = scans.length - 1; i >= 0; i--) {
+    if (scans[i].uid === uid && (!pred || pred(scans[i]))) return scans[i];
+  }
+  return null;
+}
+
+function handleEvent(ev) {
+  switch (ev.t) {
+    case "status":
+      devStatus = ev;
+      renderStatus();
+      break;
+
+    case "rfid":
+      if (!devStatus) devStatus = {};
+      devStatus.rfid = ev.ok; devStatus.ver = ev.ver;
+      renderStatus();
+      break;
+
+    case "ntp":
+      if (devStatus) { devStatus.ntp = true; renderStatus(); }
+      break;
+
+    case "scan":
+      scans.push({ id: nextId++, time: new Date(), uid: ev.uid, mode: ev.mode, res: "reading" });
+      renderScans();
+      break;
+
+    case "attend":
+    case "enroll": {
+      var s = latestScan(ev.uid, function (x) { return x.res === "reading"; }) || latestScan(ev.uid);
+      if (!s) { s = { id: nextId++, time: new Date(), uid: ev.uid, mode: ev.t === "enroll" ? "enroll" : "attend" }; scans.push(s); }
+      s.kind = ev.t;
+      s.res = ev.res;
+      s.name = ev.name || s.name;
+      s.code = ev.code;
+      s.key = ev.key;
+      s.wifi = ev.wifi;
+      s.nvs = ev.nvs;
+      s.cloud = ev.cloud;
+      if (ev.pending != null && devStatus) devStatus.pending = ev.pending;
+      renderScans();
+      if (ev.t === "attend" && ev.res === "saved" && ev.key) verify(s);
+      if (ev.t === "enroll" && ev.res === "added") send("STATUS");
+      renderStatus();
+      break;
+    }
+
+    case "student": {
+      var st = latestScan(ev.uid, function (x) { return x.kind === "enroll" && x.res === "added"; });
+      if (st) {
+        st.cloud = ev.ok; st.code = ev.code; st.failed = !ev.ok;
+        renderScans();
+        if (ev.ok) verify(st);
+      }
+      break;
+    }
+
+    case "sendfail": {
+      for (var j = 0; j < scans.length; j++) {
+        if (scans[j].uid === ev.uid && scans[j].res === "queued") { scans[j].code = ev.code; scans[j].failed = true; break; }
+      }
+      renderScans();
+      break;
+    }
+
+    case "test": {
+      var msg = {
+        green:  "Đang thử: LED XANH (GPIO" + ev.pin + ") phải sáng 2 giây",
+        red:    "Đang thử: LED ĐỎ (GPIO" + ev.pin + ") phải sáng 2 giây",
+        buzzer: "Đang thử: CÒI (GPIO" + ev.pin + ") phải kêu 3 tiếng",
+        done:   "Đã thử xong. Linh kiện nào không sáng/kêu thì kiểm tra dây và chiều cắm của linh kiện đó."
+      }[ev.step];
+      $("testMsg").textContent = msg || "";
+      $("testMsg").hidden = !msg;
+      break;
+    }
+
+    case "rfiddiag":
+      $("testMsg").hidden = false;
+      $("testMsg").innerHTML = "Chẩn đoán RC522: anten " + ((parseInt(ev.tx, 16) & 3) === 3 ? "đang bật" : "<b>TẮT</b>") +
+        ". <b style='font-size:17px'>Áp thẻ sát đầu đọc, rút ra, áp lại vài lần trong 15 giây…</b>";
+      break;
+
+    case "rfidscan":
+      $("testMsg").hidden = false;
+      $("testMsg").innerHTML = ev.ok > 0
+        ? "✅ Đầu đọc nhận được thẻ <b>" + ev.ok + "</b> lần trong 15 giây — RC522 hoạt động tốt."
+        : "❌ Thẻ không trả lời lần nào (" + ev.timeout + " lần hỏi). Kiểm tra: nguồn 3.3V/GND của RC522 (nối thẳng chân 3V3 của ESP32), áp thẻ vào giữa cuộn anten, để xa kim loại / dây điện, dùng thẻ 13.56 MHz."
+          + (ev.err > 0 ? " Có " + ev.err + " lần tín hiệu nhiễu — thẻ có ở gần nhưng sóng yếu." : "");
+      break;
+
+    case "find":
+      $("testMsg").hidden = false;
+      $("testMsg").innerHTML = ev.done
+        ? "Đã dò xong. Chân nào làm LED xanh / LED đỏ / còi phản ứng thì dây của linh kiện đó đang cắm vào chân đó. Đúng phải là: LED xanh <b>G2</b>, LED đỏ <b>G14</b>, còi <b>G15</b>."
+        : "Đang dò chân <b>" + ev.i + "/" + ev.n + "</b>: board đang bật <b style='font-size:20px'>G" + ev.pin + "</b> — nhìn xem LED nào sáng / còi có kêu không.";
+      break;
+
+    case "flush": {
+      var q = null;
+      for (var i = 0; i < scans.length; i++) {          // ban ghi cho cu nhat duoc gui truoc
+        if (scans[i].uid === ev.uid && scans[i].res === "queued") { q = scans[i]; break; }
+      }
+      if (devStatus) devStatus.pending = ev.pending;
+      if (q) {
+        q.res = "saved"; q.code = ev.code; q.key = ev.key; q.sentAt = new Date();
+        renderScans();
+        verify(q);
+      }
+      renderStatus();
+      break;
+    }
+  }
+}
+
+// Doc lai tu Firebase de chac chan du lieu da nam tren database
+function verify(s) {
+  s.verify = "checking";
+  renderScans();
+  var url = s.kind === "enroll" ? fbURL("/students/" + encodeURIComponent(s.uid)) : fbURL("/attendance/" + encodeURIComponent(s.key));
+  fetch(url)
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (data) {
+      if (data === null) { s.verify = "missing"; s.verifyNote = "Không tìm thấy trên Firebase"; }
+      else if (s.kind === "enroll") { s.verify = "ok"; s.verifyNote = "Tên: " + data; }
+      else {
+        s.verify = "ok";
+        var parts = [];
+        if (data.name) parts.push(data.name);
+        if (data.timestamp) parts.push(new Date(data.timestamp).toLocaleString("vi-VN", { hour12: false }));
+        if (data.temperature != null) parts.push(data.temperature + " °C");
+        if (data.humidity != null) parts.push(data.humidity + " %");
+        s.verifyNote = parts.join(" · ");
+      }
+      renderScans();
+    })
+    .catch(function (err) {
+      s.verify = "error";
+      s.verifyNote = "Máy tính không đọc được Firebase: " + err.message;
+      renderScans();
+    });
+}
+
+// ---------- Hien thi ----------
+function setStat(id, cls, text, sub) {
+  var v = $(id);
+  v.className = "v" + (cls ? " " + cls : "");
+  v.textContent = text;
+  $(id + "Sub").textContent = sub || "";
+}
+
+function renderStatus() {
+  var s = devStatus;
+  if (!s) {
+    ["sRfid", "sWifi", "sFb", "sStud", "sPend", "sMode"].forEach(function (id) { setStat(id, "", "—", ""); });
+    renderRoster([]);
+    return;
+  }
+  if (s.rfid === undefined) setStat("sRfid", "", "—", "");
+  else if (s.rfid) setStat("sRfid", "ok", "Hoạt động", "VersionReg 0x" + s.ver + ((s.ver === "91" || s.ver === "92") ? "" : " (chip clone)"));
+  else setStat("sRfid", "err", "Không thấy", "VersionReg 0x" + s.ver + " — kiểm tra dây");
+
+  if (s.wifi === undefined) setStat("sWifi", "", "—", "");
+  else if (s.wifi) setStat("sWifi", "ok", "Đã kết nối", (s.ssid || "") + " · " + s.ip + " · " + s.rssi + " dBm");
+  else setStat("sWifi", "err", "Mất kết nối", s.ssid ? "WiFi đã lưu: " + s.ssid : "Chưa lưu WiFi nào");
+
+  if (s.wifi === undefined) setStat("sFb", "", "—", "");
+  else setStat("sFb", s.wifi ? "ok" : "warn", s.wifi ? "Sẵn sàng" : "Chờ có mạng", (s.host || FB_HOST).split(".")[0] + (s.ntp === false ? " · chưa có giờ NTP" : ""));
+
+  if (s.students !== undefined) setStat("sStud", "", String(s.students), "Đã điểm danh phiên này: " + (s.attended || 0));
+  if (s.pending !== undefined) setStat("sPend", s.pending > 0 ? "warn" : "ok", String(s.pending), s.pending > 0 ? "Sẽ tự gửi khi có mạng" : "Không có bản ghi chờ");
+  if (s.bzlow !== undefined) $("btnBuzLow").textContent = "Còi: kích mức " + (s.bzlow ? "THẤP" : "CAO") + " — bấm để đảo";
+  if (s.enroll !== undefined) setStat("sMode", s.enroll ? "warn" : "", s.enroll ? "Đăng ký thẻ" : "Điểm danh", s.enroll ? "Quét thẻ mới để thêm" : "Quét thẻ để điểm danh");
+
+  if (s.roster) renderRoster(s.roster);
+}
+
+function renderRoster(list) {
+  $("rosterBody").innerHTML = list.map(function (r, i) {
+    return "<tr><td>" + (i + 1) + '</td><td class="mono">' + esc(fmtUID(r[0])) + "</td><td>" + esc(r[1]) + "</td></tr>";
+  }).join("");
+  $("rosterEmpty").hidden = list.length > 0;
+  $("rosterEmpty").textContent = devStatus ? "Board chưa có thẻ nào." : "Chưa có dữ liệu — kết nối board để tải.";
+  $("rosterNote").textContent = list.length ? list.length + " thẻ" : "";
+}
+
+function resultCell(s) {
+  var name = s.name ? '<span class="sub">' + esc(s.name) + "</span>" : "";
+  if (s.res === "reading") return badge("b-mute", "Đang xử lý…");
+  if (s.kind === "enroll") {
+    if (s.res === "added") return badge("b-ok", "Đã đăng ký thẻ mới") + name +
+      '<span class="sub">Lưu bộ nhớ board: ' + (s.nvs ? "OK" : "LỖI") + "</span>";
+    if (s.res === "exists") return badge("b-info", "Thẻ đã đăng ký từ trước") + name;
+    if (s.res === "full") return badge("b-err", "Danh sách đầy (40 thẻ)");
+  }
+  if (s.res === "invalid") return badge("b-err", "Thẻ chưa đăng ký") + '<span class="sub">Bật chế độ đăng ký rồi quét lại</span>';
+  if (s.res === "dup") return badge("b-info", "Đã điểm danh rồi") + name + '<span class="sub">Không tạo bản ghi mới</span>';
+  if (s.res === "saved" || s.res === "queued") return badge("b-ok", "Điểm danh OK") + name;
+  return badge("b-mute", s.res || "?");
+}
+
+function sendCell(s) {
+  if (s.res === "reading") return "";
+  if (s.kind === "enroll") {
+    if (s.res !== "added") return '<span class="sub">Không cần gửi</span>';
+    if (s.cloud) return badge("b-ok", "Đã gửi") + '<span class="sub">HTTP ' + s.code + "</span>";
+    if (s.failed) return badge("b-warn", "Gửi lỗi, đang thử lại") + '<span class="sub">HTTP ' + s.code + "</span>";
+    return s.wifi === false ? badge("b-warn", "Chờ có mạng") : badge("b-mute", "Đang gửi…");
+  }
+  if (s.res === "saved") {
+    var secs = s.sentAt ? " · sau " + ((s.sentAt - s.time) / 1000).toFixed(1) + " giây" : "";
+    return badge("b-ok", "Đã gửi") + '<span class="sub">HTTP ' + s.code + secs + "</span>";
+  }
+  if (s.res === "queued") {
+    if (s.failed) return badge("b-warn", "Gửi lỗi, đang thử lại") + '<span class="sub">' + (s.code ? "HTTP " + s.code : "Không kết nối được Firebase") + "</span>";
+    if (s.wifi === false) return badge("b-warn", "Chờ có mạng") + '<span class="sub">Board mất WiFi, sẽ tự gửi bù</span>';
+    return badge("b-mute", "Đang gửi…");
+  }
+  return '<span class="sub">Không gửi</span>';
+}
+
+function verifyCell(s) {
+  if (s.verify === "checking") return badge("b-mute", "Đang kiểm tra…");
+  if (s.verify === "ok") return badge("b-ok", "Có trong database") + '<span class="sub">' + esc(s.verifyNote) + "</span>" +
+    (s.key ? '<span class="sub mono">' + esc(s.key) + "</span>" : "");
+  if (s.verify === "missing") return badge("b-err", "Không có trong database") + '<span class="sub">' + esc(s.verifyNote) + "</span>";
+  if (s.verify === "error") return badge("b-warn", "Không kiểm tra được") + '<span class="sub">' + esc(s.verifyNote) + "</span>";
+  if (s.res === "queued") return '<span class="sub">Sẽ kiểm tra khi board gửi xong</span>';
+  return "";
+}
+
+function renderScans() {
+  var rows = scans.slice().reverse();
+  $("scanBody").innerHTML = rows.map(function (s) {
+    return "<tr><td class=\"mono\">" + fmtTime(s.time) + "</td>" +
+      '<td class="mono">' + esc(fmtUID(s.uid)) + (s.mode === "enroll" ? '<span class="sub">chế độ đăng ký</span>' : "") + "</td>" +
+      "<td>" + resultCell(s) + "</td><td>" + sendCell(s) + "</td><td>" + verifyCell(s) + "</td></tr>";
+  }).join("");
+  $("scanEmpty").hidden = scans.length > 0;
+  $("scanCount").textContent = scans.length + " lần";
+}
+
+// ---------- Khoi tao ----------
+if (!("serial" in navigator)) {
+  $("noSerial").hidden = false;
+  $("btnConnect").disabled = true;
+} else {
+  navigator.serial.addEventListener("disconnect", function (e) {
+    if (port && e.target === port) { keepReading = false; }
+  });
+}
+
+$("btnConnect").onclick = function () { port ? disconnect() : connect(); };
+$("btnStatus").onclick = function () { send("STATUS"); };
+$("btnEnroll").onclick = function () { send("ENROLL"); };
+$("btnTest").onclick = function () { send("TEST"); };
+$("btnFind").onclick = function () { send("FIND"); };
+$("btnRfid").onclick = function () { send("RFID"); };
+$("btnBuzLow").onclick = function () { send("BUZLOW"); };
+$("btnReset").onclick = function () { resetBoard(); };
+$("btnClear").onclick = function () { scans = []; renderScans(); };
+
+setConn("", "Chưa kết nối");
+renderStatus();
+renderScans();
+</script>
+</body>
+</html>

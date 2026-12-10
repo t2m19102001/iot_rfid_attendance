@@ -1,0 +1,5 @@
+MFRC522
+LiquidCrystal I2C
+DHT sensor library
+Adafruit Unified Sensor
+ArduinoJson

@@ -1,0 +1,13 @@
+# Thong tin Firebase (secret) - moi may tu tao tu file *.example
+sketch/secrets.h
+config.js
+
+# File build va firmware da build (co chua secret ben trong)
+build/
+sketch/build/
+firmware_windows/*.bin
+
+# Rac he dieu hanh
+.DS_Store
+__MACOSX/
+Thumbs.db

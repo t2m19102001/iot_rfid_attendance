@@ -1,0 +1,241 @@
+===============================================================
+ HUONG DAN NAP FIRMWARE ESP32 TREN WINDOWS
+ Du an: Diem danh sinh vien bang RFID (ESP32 + RC522)
+===============================================================
+
+CAC FILE TRONG THU MUC NAY
+---------------------------------------------------------------
+  esp32_full_0x0.bin      <-- FILE CHINH, nap 1 minh la du (dia chi 0x0)
+  bootloader_0x1000.bin   \
+  partitions_0x8000.bin    |  Cach nap 4 file rieng (du phong)
+  boot_app0_0xe000.bin     |  neu nap file chinh khong chay
+  app_0x10000.bin         /
+
+!!! LUU Y KHI NAP LAI CHO BOARD DA CHAY ROI !!!
+---------------------------------------------------------------
+File esp32_full_0x0.bin ghi de TOAN BO flash, ke ca vung luu
+WiFi va danh sach the (NVS). Nap file nay xong board quen het
+WiFi + the da dang ky, va se vao trang cau hinh "DiemDanh-Setup".
+
+Chi muon CAP NHAT CHUONG TRINH ma giu nguyen WiFi va the:
+nap DUY NHAT file app_0x10000.bin o dia chi 0x10000:
+
+    esptool --chip esp32 --port COM3 --baud 921600 write-flash 0x10000 app_0x10000.bin
+
+hoac:  powershell -ExecutionPolicy Bypass -File .\nap_esp32.ps1 -CapNhat
+(Trang esptool-js: chon app_0x10000.bin, o Offset go 0x10000)
+
+Chi can dung 1 trong 3 cach duoi day. Khuyen dung CACH 1 (nap
+thang tu trinh duyet, khong phai cai phan mem gi).
+
+
+BUOC 0 - CAI DRIVER USB (BAT BUOC LAM TRUOC)
+---------------------------------------------------------------
+Windows phai nhan duoc board thi moi nap duoc. Cam board vao,
+mo Device Manager (Windows + X -> Device Manager), xem muc
+"Ports (COM & LPT)".
+
+  - Thay "USB-SERIAL CH340 (COMx)"  -> da co driver, qua buoc 1
+  - Thay "Silicon Labs CP210x (COMx)" -> da co driver, qua buoc 1
+  - Thay dau cham than vang / khong thay gi -> phai cai driver:
+      + Chip CH340: tim "CH341SER.EXE" tren trang wch.cn
+      + Chip CP2102: tim "CP210x Universal Windows Driver"
+        tren trang silabs.com
+
+Ghi lai so cong COM (vi du COM3, COM5...) de dung o buoc sau.
+
+LUU Y: phai dung CAP USB CO DAY DU LIEU. Cap chi de sac thi
+Windows se khong bao giờ hien cong COM.
+
+
+CACH 1 - NAP BANG TRINH DUYET (KHUYEN DUNG, khong cai gi)
+---------------------------------------------------------------
+Espressif co san mot trang web nap firmware. Khong can cai
+Arduino, khong can cai Python, khong can tai phan mem nao.
+
+CAN: trinh duyet Google Chrome hoac Microsoft Edge (ban 89 tro
+len). Firefox va Safari KHONG dung duoc (thieu Web Serial API).
+
+1. Cam board vao may (da cai driver o BUOC 0).
+
+2. Mo Chrome/Edge, vao dia chi:
+
+       https://espressif.github.io/esptool-js/
+
+3. Muc "Program", o "Baudrate" chon 921600
+   (neu nap loi thi quay lai ha xuong 115200).
+
+4. Bam nut "Connect".
+   Windows hien bang chon cong COM -> chon dung cong cua board
+   (vi du "USB-SERIAL CH340 (COM3)") roi bam "Connect"/"Ket noi".
+
+   Neu bang hien ra ma khong co cong nao: xem lai BUOC 0
+   (chua cai driver, hoac dung cap USB chi de sac).
+
+5. Ket noi xong, trang hien them phan chon file. Lam nhu sau:
+       - Bam "Choose File" -> chon file  esp32_full_0x0.bin
+       - O o "Offset" / "Flash Address" ben canh, SUA THANH:  0x0
+
+   QUAN TRONG: o nay mac dinh thuong la 0x1000. Phai sua thanh
+   0x0 thi file esp32_full_0x0.bin moi chay duoc.
+
+6. Bam nut "Program". Cho thanh tien trinh chay het, den khi
+   hien dong bao da xong.
+
+7. Nhan nut EN (hoac RST) tren board de khoi dong lai.
+
+Neu bao loi khong ket noi duoc ("Failed to connect"):
+giu nut BOOT tren board, bam "Connect", giu them 2 giay roi tha.
+
+TIEN THE - DUNG LUON LAM SERIAL MONITOR:
+Cung trang do, keo xuong muc "Console", chon Baudrate 115200,
+bam "Start" la xem duoc chu board in ra (IP WiFi, UID the quet
+duoc...). Khoi can cai Arduino IDE chi de xem Serial Monitor.
+Luu y: bam "Disconnect" o muc Program truoc khi dung Console,
+vi 2 phan khong dung chung cong COM cung luc duoc.
+
+
+CACH 2 - FLASH DOWNLOAD TOOL (phan mem co giao dien)
+---------------------------------------------------------------
+1. Tai "Flash Download Tools" tren trang espressif.com
+   (file nen, giai nen ra chay flash_download_tool_x.x.x.exe)
+
+2. Mo len, chon:
+      ChipType : ESP32
+      WorkMode : Develop
+      LoadMode : UART
+   Bam OK.
+
+3. O dong dau tien:
+      - Bam nut "..." chon file  esp32_full_0x0.bin
+      - O o dia chi ben phai go:  0x0
+      - Tich vao o vuong dau dong
+
+4. Phan cai dat ben duoi de nguyen mac dinh:
+      SPI SPEED : 40MHz
+      SPI MODE  : DIO
+      FLASH SIZE: 32Mbit (4MB)
+      (KHONG tich o "DoNotChgBin")
+
+5. Chon COM dung voi board, BAUD de 921600
+   (neu loi thi ha xuong 115200)
+
+6. Bam START, cho den khi hien "FINISH".
+
+7. Nhan nut EN (hoac RST) tren board de khoi dong lai.
+
+Neu bao loi khong ket noi duoc: giu nut BOOT tren board, bam
+START, giu them 2 giay roi tha nut BOOT ra.
+
+
+CACH 3 - ESPTOOL (dong lenh, can cai Python)
+---------------------------------------------------------------
+Mo Command Prompt, cai esptool:
+
+    pip install esptool
+
+Nap bang 1 file duy nhat (thay COM3 bang cong cua ban):
+
+    esptool --chip esp32 --port COM3 --baud 921600 write-flash 0x0 esp32_full_0x0.bin
+
+Neu cach tren loi, nap 4 file rieng:
+
+    esptool --chip esp32 --port COM3 --baud 921600 write-flash 0x1000 bootloader_0x1000.bin 0x8000 partitions_0x8000.bin 0xe000 boot_app0_0xe000.bin 0x10000 app_0x10000.bin
+
+
+SAU KHI NAP XONG - KIEM TRA
+---------------------------------------------------------------
+Mo mot chuong trinh xem cong Serial. Khong cai Arduino thi dung
+muc "Console" ngay tren trang https://espressif.github.io/esptool-js/
+(xem CACH 1). Hoac dung PuTTY / Termite neu ban thich phan mem roi.
+Chon dung cong COM va toc do:
+
+    BAUD RATE = 115200
+
+Bam nut EN/RST tren board. Tren man hinh phai thay chu chay ra.
+Quet the RFID vao module RC522, se hien dong:
+
+    UID quet duoc: A3 2B 1C 4D
+
+Chep chuoi UID nay lai - day la ma the that cua ban.
+
+
+BUOC 1 - NOI WIFI CHO BOARD (khong can nap lai code)
+---------------------------------------------------------------
+Lan dau nap xong, board chua biet WiFi nao. Lam nhu sau:
+
+  1. Cam dien, de board chay binh thuong.
+  2. GIU nut BOOT tren board khoang 3 GIAY roi tha ra.
+     (DUNG giu BOOT luc cam dien - lam vay ESP32 vao che do nap
+      firmware chu khong chay chuong trinh.)
+  3. LCD hien "Cau hinh WiFi" va "DiemDanh-Setup".
+     Board dang tu phat ra mot mang WiFi ten la:
+
+         Ten WiFi  : DiemDanh-Setup
+         Mat khau  : 12345678
+
+  4. Lay DIEN THOAI, vao Cai dat WiFi, noi vao "DiemDanh-Setup".
+     Trang cau hinh thuong tu hien ra. Neu khong, mo trinh duyet
+     va go dia chi:  192.168.4.1
+  5. Chon ten WiFi that cua ban trong danh sach, nhap mat khau,
+     bam "Luu va khoi dong lai".
+  6. Board tu khoi dong lai va noi vao WiFi do. Nhin LCD:
+       goc phai hang tren la dau  *  -> da co WiFi
+       goc phai hang tren la dau  !  -> chua co WiFi
+
+Cau hinh nay duoc luu trong board, mat dien khong mat.
+Doi sang WiFi khac (vi du mang len truong demo) thi lam lai
+buoc 1 nay, KHONG can may tinh, KHONG can nap lai code.
+
+LUU Y:
+  - ESP32 chi bat duoc WiFi 2.4GHz, khong vao duoc 5GHz.
+  - WiFi co trang dang nhap (truong hoc, quan ca phe) khong dung
+    duoc. Chac an nhat la phat hotspot tu dien thoai, nho bat
+    che do 2.4GHz (iPhone: bat "Maximize Compatibility").
+
+
+BUOC 2 - DANG KY THE SINH VIEN (khong can nap lai code)
+---------------------------------------------------------------
+The RFID that cua ban co UID khac voi the gia trong mo phong,
+nen phai dang ky truoc thi quet the moi diem danh duoc.
+
+  1. De board dang chay binh thuong (LCD hien "Quet the RFID").
+  2. BAM NHANH nut BOOT 1 cai (bam roi tha ngay, dung giu lau -
+     giu 3 giay la vao cau hinh WiFi o buoc 1).
+     LCD doi sang "CHE DO DANG KY".
+  3. Quet lan luot tung the sinh vien. Moi the keu 1 tieng va
+     LCD hien "Da dang ky!" kem ten tam la "SV 1", "SV 2"...
+  4. Bam nut BOOT lan nua de thoat (hoac de yen 60 giay tu thoat).
+  5. Mo file dashboard.html tren may tinh. Cac the vua dang ky
+     hien o bang "Danh sach sinh vien" voi nhan "chua dat ten".
+     Bam vao ten de go ten that cua sinh vien.
+
+Ten sua tren dashboard se tu dong ve lai board sau khoang 1 phut.
+Danh sach the cung luu trong board, mat dien khong mat.
+
+
+KHI NAO MOI PHAI BUILD LAI FIRMWARE
+---------------------------------------------------------------
+Chi khi sua code (sketch.ino), vi du doi sang Firebase khac
+(firebaseHost / firebaseAuth). Con doi WiFi hay them sinh vien
+thi dung 2 buoc o tren, khong can dung den may tinh.
+
+
+CACH BUILD LAI TREN WINDOWS
+---------------------------------------------------------------
+Mo PowerShell o thu muc du an (thu muc chua sketch\):
+
+  1. Lan dau tien tren may moi - cai cong cu build:
+       winget install ArduinoSA.CLI
+       powershell -ExecutionPolicy Bypass -File .\build_firmware.ps1 -CaiDat
+     (tai ESP32 core 3.3.12 + thu vien, vai tram MB, mat vai phut)
+
+  2. Moi lan sua code xong:
+       powershell -ExecutionPolicy Bypass -File .\build_firmware.ps1
+     -> tu build va chep file moi vao firmware_windows\
+
+     Build xong nap luon (giu WiFi + the da dang ky):
+       powershell -ExecutionPolicy Bypass -File .\build_firmware.ps1 -Nap
+
+Dung Git Bash / macOS thi chay:  ./build_firmware.sh
+===============================================================
