@@ -26,15 +26,17 @@
   .top { position: sticky; top: 0; z-index: 20; background: var(--navy);
          color: #fff; box-shadow: 0 2px 10px rgba(11,37,69,.25); }
   .top-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px 0; }
-  .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: nowrap; min-height: 40px; }
+  .brand-row > div:nth-child(2) { min-width: 0; }
   .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand); box-shadow: 0 0 0 2px rgba(255,255,255,.15);
           display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; }
   h1 { font-size: 17px; margin: 0; line-height: 1.2; }
   .sub { color: #a9bbd6; margin: 0; font-size: 12.5px; }
-  .chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+  .chips { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; margin-left: auto; }
   .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.08);
           border: 1px solid rgba(255,255,255,.14); font-size: 12.5px; color: #dbe6f5; max-width: 420px; }
-  .chip .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip { min-width: 150px; cursor: default; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #7f93b3; flex: none; }
   .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
   .dot.err { background: var(--bad); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
@@ -202,10 +204,19 @@
   /* ---------- Dien thoai ---------- */
   @media (max-width: 640px) {
     .wrap { padding: 0 12px 40px; }
-    .top-in { padding: 10px 12px 0; }
-    .sub { display: none; }
-    .chips { margin-left: 0; width: 100%; }
-    .chip { max-width: 100%; flex: 1 1 auto; }
+    /* thanh tren gon: 1 hang logo + 2 o trang thai + lam moi, 1 hang tab */
+    .top-in { padding: 8px 10px 0; }
+    .sub, h1, .toggle { display: none; }
+    .logo { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
+    .brand-row { gap: 8px; min-height: 0; }
+    .brand-row > div:nth-child(2) { display: none; }
+    .chips { margin-left: 0; flex: 1 1 auto; min-width: 0; gap: 6px; flex-wrap: nowrap; }
+    .chip { min-width: 0; flex: 1 1 0; padding: 5px 9px; font-size: 12px; }
+    .hide-sm { display: none; }
+    .chips button.sm { padding: 5px 9px; font-size: 12px; flex: none; }
+    .tabs { margin-top: 6px; justify-content: space-between; }
+    .tabs button { padding: 9px 6px; font-size: 13px; }
+    .tabs .badge { margin-left: 3px; min-width: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; }
     .tab { padding-top: 12px; gap: 12px; }
     .card { padding: 12px 14px; }
     .card > .tw { margin: 0 -14px -12px; }
@@ -246,7 +257,7 @@
         <p class="sub">Dữ liệu trực tiếp từ Firebase · ESP32 + RC522</p>
       </div>
       <div class="chips">
-        <span class="chip"><span class="dot" id="dot"></span><span class="status" id="status">Đang kết nối…</span></span>
+        <span class="chip"><span class="dot" id="dot"></span><span class="hide-sm">Firebase ·</span><span class="status" id="status">Đang kết nối…</span></span>
         <span class="chip"><span class="dot" id="espDot"></span><span class="status" id="espStatus">ESP32: chưa rõ</span></span>
         <label class="toggle"><input type="checkbox" id="autoChk" checked> Tự cập nhật</label>
         <button class="sm" id="refreshBtn">Làm mới</button>
@@ -654,10 +665,23 @@ function dbURL(path, params) {
   return qs.length ? url + "?" + qs.join("&") : url;
 }
 
-function setStatus(kind, text) {
+// Chi ghi lai DOM khi noi dung thuc su doi -> lan tu cap nhat khong lam trang
+// nhay / mat vi tri cuon / dong dropdown dang mo.
+function setHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+
+// Chu ngan + chi ghi khi doi -> o trang thai khong co gian, thanh tren khong nhay.
+// Chi tiet day du de trong tooltip (re chuot).
+function setStatus(kind, text, detail) {
   var dot = $("dot");
-  dot.className = "dot" + (kind === "ok" ? " on" : kind === "err" ? " err" : "");
-  $("status").textContent = text;
+  var cls = "dot" + (kind === "ok" ? " on" : kind === "err" ? " err" : "");
+  if (dot.className !== cls) dot.className = cls;
+  var el = $("status");
+  if (el.textContent !== text) el.textContent = text;
+  el.parentNode.title = detail || text;
 }
 
 // Gop cac lan goi lien tiep (stream + nut bam + hen gio) thanh 1 lan tai
@@ -678,7 +702,7 @@ function fetchDataNow() {
     showTab("settings");
     return Promise.resolve();
   }
-  setStatus("", "Đang tải dữ liệu…");
+  if (!records.length && !device) setStatus("", "Đang tải dữ liệu…");   // chi lan dau
   // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
   // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
   var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts"];
@@ -733,7 +757,8 @@ function fetchDataNow() {
         });
       }
       records.sort(function (a, b) { return b.timestamp - a.timestamp; });
-      setStatus("ok", "Đã kết nối — " + records.length + " bản ghi · cập nhật " + fmtTime(Date.now()));
+      setStatus("ok", fmtTime(Date.now()),
+                "Đã kết nối Firebase — " + records.length + " bản ghi · cập nhật lúc " + fmtTime(Date.now()));
       render();
     })
     .catch(function (err) {
@@ -955,10 +980,13 @@ function renderDevice() {
   var dot = $("espDot");
   var el = $("espStatus");
 
+  var put = function (cls, text, tip) {
+    if (dot.className !== cls) dot.className = cls;
+    if (el.textContent !== text) el.textContent = text;
+    el.parentNode.title = tip;
+  };
   if (!device || !device.lastSeen) {
-    dot.className = "dot";
-    el.textContent = "ESP32: chưa từng kết nối";
-    el.title = "Chưa có heartbeat nào trong node device của Firebase";
+    put("dot", "ESP32 · chưa kết nối", "Chưa có heartbeat nào trong node device của Firebase");
     return;
   }
 
@@ -968,14 +996,12 @@ function renderDevice() {
   if (device.rssi !== undefined && device.rssi !== null) parts.push(device.rssi + " dBm");
 
   if (deviceOnline()) {
-    dot.className = "dot on";
-    el.textContent = "ESP32: Online" + (parts.length ? " · " + parts.join(" · ") : "");
-    if (device.pending) el.textContent += " · " + device.pending + " bản ghi chờ gửi";
+    put("dot on", "ESP32 · Online" + (device.pending ? " · " + device.pending + " chờ gửi" : ""),
+        "ESP32 online · " + parts.join(" · "));
   } else {
-    dot.className = "dot err";
-    el.textContent = "ESP32: Offline · lần cuối " + fmtDateTime(device.lastSeen);
+    put("dot err", "ESP32 · Offline", "ESP32 offline · lần cuối " + fmtDateTime(device.lastSeen) +
+        (parts.length ? " · " + parts.join(" · ") : ""));
   }
-  el.title = parts.join(" · ");
 }
 
 function renderStats() {
@@ -1067,16 +1093,16 @@ function renderSession() {
     var opts = classIds().map(function (id) { return { id: id, label: classLabel(id) }; });
     // Lop da bi xoa nhung van dang chon -> van hien de nguoi dung biet
     if (cur && !classOf(cur)) opts.unshift({ id: cur, label: (session.className || cur) + " (đã xoá)" });
-    sel.innerHTML = optionsHTML(opts, cur, "— Không giới hạn lớp —");
+    setHTML(sel, optionsHTML(opts, cur, "— Không giới hạn lớp —"));
   }
   $("sessionCard").classList.toggle("active", !!cur);
-  $("sessMsg").innerHTML = cur
+  setHTML($("sessMsg"), cur
     ? '<span class="pill warn">Chỉ nhận lớp ' + esc(classNameOf(cur) || session.className) + "</span>"
-    : "Mọi sinh viên đều điểm danh được";
+    : "Mọi sinh viên đều điểm danh được");
 
   var body = $("wrongBody");
   if (!classAlertList.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>';
+    setHTML(body, '<tr><td colspan="5" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>');
     $("wrongClearBtn").disabled = true;
     $("wrongBadge").hidden = true;
     return;
@@ -1086,13 +1112,13 @@ function renderSession() {
   var nToday = classAlertList.filter(function (a) { return a.ts && isoOf(a.ts) === today; }).length;
   $("wrongBadge").textContent = nToday;
   $("wrongBadge").hidden = !nToday;
-  body.innerHTML = classAlertList.slice(0, 10).map(function (a) {
+  setHTML(body, classAlertList.slice(0, 10).map(function (a) {
     return "<tr><td>" + fmtDateTime(a.ts) + "</td><td>" + esc(nameOf(a.uid, a.name)) +
       ' <span class="mono" style="color:#868e96">' + esc(fmtUID(a.uid)) + "</span></td><td>" +
       (a.cls ? esc(classNameOf(a.cls)) : '<span class="pill no">chưa xếp lớp</span>') + "</td><td>" +
       esc(classNameOf(a.session)) + "</td>" +
       '<td><button class="link" data-del-alert="' + esc(a.key) + '">Xoá</button></td></tr>';
-  }).join("");
+  }).join(""));
 }
 
 $("wrongBody").addEventListener("click", function (e) {
@@ -1152,15 +1178,15 @@ function renderRoster() {
   $("rosterScope").textContent = scopeText() + " · " + ros.length + " SV";
 
   if (!ros.length) {
-    body.innerHTML = '<tr><td colspan="7" class="empty">' +
+    setHTML(body, '<tr><td colspan="7" class="empty">' +
       (roster.length ? "Không có sinh viên nào thuộc " + esc(scopeText()) + "." : "Chưa có sinh viên nào. Nhập tên, chọn lớp rồi bấm “+ Thêm sinh viên”.") +
-      "</td></tr>";
+      "</td></tr>");
     return;
   }
 
   var classOpts = classIds().map(function (id) { return { id: id, label: classLabel(id) }; });
 
-  body.innerHTML = ros.map(function (s, i) {
+  setHTML(body, ros.map(function (s, i) {
     var rec = first[normUID(s.uid)];
     var unnamed = isAutoName(s.name);
     var cid = stuClass[normUID(s.uid)] || "";
@@ -1176,7 +1202,7 @@ function renderRoster() {
       "<td>" + (rec ? fmtTime(rec.timestamp) : "—") + "</td>" +
       '<td><button class="link" data-del-stu="' + esc(s.uid) + '">Xoá</button></td>' +
       "</tr>";
-  }).join("");
+  }).join(""));
 }
 
 function renderLog() {
@@ -1184,11 +1210,11 @@ function renderLog() {
   var body = $("logBody");
 
   if (!list.length) {
-    body.innerHTML = '<tr><td colspan="8" class="empty">Không có bản ghi nào khớp bộ lọc.</td></tr>';
+    setHTML(body, '<tr><td colspan="8" class="empty">Không có bản ghi nào khớp bộ lọc.</td></tr>');
     return;
   }
 
-  body.innerHTML = list.map(function (r, i) {
+  setHTML(body, list.map(function (r, i) {
     return "<tr>" +
       "<td>" + (i + 1) + "</td>" +
       "<td>" + fmtDateTime(r.timestamp) + "</td>" +
@@ -1199,7 +1225,7 @@ function renderLog() {
       '<td class="num">' + num(r.humidity, " %") + "</td>" +
       '<td><button class="link" data-del-rec="' + esc(r.key) + '">Xoá</button></td>' +
       "</tr>";
-  }).join("");
+  }).join(""));
 }
 
 function renderFilters() {
@@ -1214,15 +1240,15 @@ function renderFilters() {
   }).map(function (id) { return { id: id, label: classOf(id).name }; });
   cOpts.push({ id: "__none", label: "⚠ Chưa xếp lớp" });
 
-  $("fArea").innerHTML = optionsHTML(aOpts, fArea, "Tất cả khu");
-  $("fFac").innerHTML = optionsHTML(fOpts, fFac, "Tất cả khoa");
-  $("fClass").innerHTML = optionsHTML(cOpts, fClass, "Tất cả lớp");
+  setHTML($("fArea"), optionsHTML(aOpts, fArea, "Tất cả"));
+  setHTML($("fFac"), optionsHTML(fOpts, fFac, "Tất cả"));
+  setHTML($("fClass"), optionsHTML(cOpts, fClass, "Tất cả"));
 
   // Lop chon cho SV moi: mac dinh theo lop dang loc
   var keep = $("newClass").value || (fClass && fClass !== "__none" ? fClass : "");
-  $("newClass").innerHTML = optionsHTML(
+  setHTML($("newClass"), optionsHTML(
     classIds().map(function (id) { return { id: id, label: classLabel(id) }; }),
-    keep, classIds().length ? "— Chọn lớp —" : "Chưa có lớp — tạo ở cuối trang");
+    keep, classIds().length ? "— Chọn lớp —" : "Chưa có lớp — tạo ở cuối trang"));
 }
 
 function renderClassStats() {
@@ -1255,10 +1281,10 @@ function renderClassStats() {
     return classLabel(a).localeCompare(classLabel(b), "vi", { numeric: true });
   });
   if (!ids.length) {
-    $("classStatBody").innerHTML = '<tr><td colspan="7" class="empty">Chưa có lớp nào. Tạo Khu → Khoa → Lớp ở cuối trang.</td></tr>';
+    setHTML($("classStatBody"), '<tr><td colspan="7" class="empty">Chưa có lớp nào. Tạo Khu → Khoa → Lớp ở cuối trang.</td></tr>');
     return;
   }
-  $("classStatBody").innerHTML = ids.map(function (id) {
+  setHTML($("classStatBody"), ids.map(function (id) {
     var g = groups[id];
     var c = classOf(id), f = c ? facOf(c.faculty) : null;
     var rate = g.total ? Math.round(g.present / g.total * 100) : 0;
@@ -1272,7 +1298,7 @@ function renderClassStats() {
       '<td class="num" style="color:#e03131">' + (g.total - g.present) + "</td>" +
       '<td class="num">' + (g.total ? rate + "%" : "—") + "</td>" +
       "</tr>";
-  }).join("");
+  }).join(""));
 }
 
 function renderOrg() {
@@ -1291,24 +1317,24 @@ function renderOrg() {
   };
   var empty = function (t) { return '<li><span class="meta">' + t + "</span></li>"; };
 
-  $("areaList").innerHTML = areaIds().map(function (id) {
+  setHTML($("areaList"), areaIds().map(function (id) {
     return li("area", id, areaName(id), countFac(id) + " khoa");
-  }).join("") || empty("Chưa có khu nào");
-  $("facList").innerHTML = facIds().map(function (id) {
+  }).join("") || empty("Chưa có khu nào"));
+  setHTML($("facList"), facIds().map(function (id) {
     var f = facOf(id);
     return li("fac", id, f.name, (areaName(f.area) || "chưa gắn khu") + " · " + countCls(id) + " lớp");
-  }).join("") || empty("Chưa có khoa nào");
-  $("classList").innerHTML = classIds().map(function (id) {
+  }).join("") || empty("Chưa có khoa nào"));
+  setHTML($("classList"), classIds().map(function (id) {
     var c = classOf(id), f = facOf(c.faculty);
     return li("class", id, c.name, (f ? f.name : "chưa gắn khoa") + " · " + countStu(id) + " SV");
-  }).join("") || empty("Chưa có lớp nào");
+  }).join("") || empty("Chưa có lớp nào"));
 
   var keepA = $("facArea").value, keepF = $("classFac").value;
-  $("facArea").innerHTML = optionsHTML(areaIds().map(function (id) { return { id: id, label: areaName(id) }; }),
-                                       keepA || fArea, "— Thuộc khu —");
-  $("classFac").innerHTML = optionsHTML(facIds().map(function (id) {
+  setHTML($("facArea"), optionsHTML(areaIds().map(function (id) { return { id: id, label: areaName(id) }; }),
+                                       keepA || fArea, "— Thuộc khu —"));
+  setHTML($("classFac"), optionsHTML(facIds().map(function (id) {
     var f = facOf(id); return { id: id, label: f.name + (areaName(f.area) ? " · " + areaName(f.area) : "") };
-  }), keepF || fFac, "— Thuộc khoa —");
+  }), keepF || fFac, "— Thuộc khoa —"));
 }
 
 function renderChart() {
@@ -1318,14 +1344,14 @@ function renderChart() {
   });
   var max = Math.max.apply(null, buckets);
 
-  $("chart").innerHTML = buckets.map(function (n, h) {
+  setHTML($("chart"), buckets.map(function (n, h) {
     var pct = max ? Math.round(n / max * 100) : 0;
     return '<div class="col">' +
       '<div class="cnt">' + (n || "") + "</div>" +
       '<div class="bar' + (n ? "" : " zero") + '" style="height:' + (n ? Math.max(pct, 4) : 2) + '%"></div>' +
       '<div class="hr">' + h + "</div>" +
       "</div>";
-  }).join("");
+  }).join(""));
 }
 
 function esc(s) {
@@ -1852,16 +1878,16 @@ function saveEnvCfg() {
 
 function renderEnvAlerts() {
   if (!envAlerts.length) {
-    $("alertBody").innerHTML = '<tr><td colspan="4" class="empty">Chưa có cảnh báo nào</td></tr>';
+    setHTML($("alertBody"), '<tr><td colspan="4" class="empty">Chưa có cảnh báo nào</td></tr>');
     return;
   }
-  $("alertBody").innerHTML = envAlerts.map(function (a) {
+  setHTML($("alertBody"), envAlerts.map(function (a) {
     var txt = (ALERT_TEXT[a.kind] || { start: a.kind, end: a.kind })[a.state === "end" ? "end" : "start"];
     var pill = a.state === "end" ? '<span class="pill ok">✓ ' + esc(txt) + "</span>"
                                  : '<span class="pill no">⚠ ' + esc(txt) + "</span>";
     return "<tr><td>" + esc(a.ts ? fmtDateTime(a.ts) : "—") + "</td><td>" + pill + "</td>" +
       '<td class="num">' + num(a.t, " °C") + '</td><td class="num">' + num(a.h, " %") + "</td></tr>";
-  }).join("");
+  }).join(""));
 }
 
 function renderEnvCharts() {
@@ -1893,7 +1919,7 @@ function renderEnvCharts() {
 function lineChart(box, pts, key, from, to, lo, hi, unit, color) {
   var data = pts.filter(function (p) { return isNum(p[key]); });
   if (!data.length) {
-    box.innerHTML = '<div class="empty">Chưa có dữ liệu trong khoảng này — ESP32 cần WiFi + giờ NTP để lưu lịch sử.</div>';
+    setHTML(box, '<div class="empty">Chưa có dữ liệu trong khoảng này — ESP32 cần WiFi + giờ NTP để lưu lịch sử.</div>');
     return;
   }
 
@@ -1952,6 +1978,9 @@ function lineChart(box, pts, key, from, to, lo, hi, unit, color) {
     '<circle class="xp" r="4" fill="' + color + '" stroke="#fff" stroke-width="2" style="display:none"/>' +
     '<rect x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '" fill="transparent" class="hit"/>';
   svg += "</svg>";
+  if (box._svg === svg && box.querySelector("svg")) return;   // khong doi -> giu nguyen, khong nhay
+  box._svg = svg;
+  box._html = null;
   box.innerHTML = svg + '<div class="tip"></div>';
 
   var el = box.querySelector("svg"), hit = el.querySelector(".hit"), xh = el.querySelector(".xh"),
