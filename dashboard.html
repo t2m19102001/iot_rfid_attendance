@@ -172,6 +172,20 @@
   .org .add input, .org .add select { flex: 1 1 0; min-width: 0; }
   .org .add button { flex: none; }
 
+  /* hop thoai xuat diem danh */
+  dialog.xdlg { border: none; border-radius: 14px; padding: 0; width: min(560px, calc(100vw - 24px)); box-shadow: 0 24px 60px rgba(16,24,40,.28); color: var(--text); }
+  dialog.xdlg::backdrop { background: rgba(11,37,69,.45); }
+  .xdlg form { padding: 18px 20px; display: grid; gap: 14px; }
+  .xdlg h3 { margin: 0; font-size: 16px; }
+  .xdlg .xgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .xdlg .xgrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .xdlg .xmode { display: grid; gap: 6px; }
+  .xdlg .xmode label { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+  .xdlg .xmode input { width: auto; margin: 3px 0 0; accent-color: var(--brand); }
+  .xdlg .xsum { background: var(--brand-soft); color: var(--navy-2); border-radius: 9px; padding: 8px 12px; font-size: 13px; }
+  .xdlg .xact { display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 640px) { .xdlg .xgrid { grid-template-columns: 1fr; } }
+
   /* bieu do theo gio */
   .chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
   .chart .col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
@@ -410,7 +424,7 @@
         <input id="searchIn" placeholder="Nhập để tìm…">
       </div>
       <div style="flex:0 0 auto;display:flex;gap:8px">
-        <button id="csvBtn">Xuất CSV</button>
+        <button id="csvBtn">Xuất điểm danh…</button>
         <button class="danger" id="clearBtn">Xoá toàn bộ</button>
       </div>
     </div>
@@ -431,6 +445,47 @@
     </table></div>
   </div>
 </section>
+
+<dialog class="xdlg" id="exportDlg">
+  <form method="dialog" id="exportForm">
+    <h3>Xuất điểm danh (CSV)</h3>
+    <div class="xgrid">
+      <div>
+        <label class="f" for="xArea">Khu</label>
+        <select id="xArea"></select>
+      </div>
+      <div>
+        <label class="f" for="xFac">Khoa</label>
+        <select id="xFac"></select>
+      </div>
+      <div>
+        <label class="f" for="xClass">Lớp</label>
+        <select id="xClass"></select>
+      </div>
+    </div>
+    <div class="xgrid2">
+      <div>
+        <label class="f" for="xFrom">Từ ngày</label>
+        <input type="date" id="xFrom">
+      </div>
+      <div>
+        <label class="f" for="xTo">Đến ngày</label>
+        <input type="date" id="xTo">
+      </div>
+    </div>
+    <div class="xmode">
+      <label><input type="radio" name="xMode" value="sheet" checked>
+        <span><strong>Bảng điểm danh</strong> — mỗi sinh viên 1 dòng, mỗi ngày 1 cột (giờ quét đầu tiên hoặc “Vắng”), kèm tổng số buổi có mặt.</span></label>
+      <label><input type="radio" name="xMode" value="log">
+        <span><strong>Lịch sử quét</strong> — từng lượt quét thẻ, kèm nhiệt độ / độ ẩm.</span></label>
+    </div>
+    <div class="xsum" id="xSummary"></div>
+    <div class="xact">
+      <button type="button" id="xCancel">Huỷ</button>
+      <button type="button" class="primary" id="xGo">Tải CSV</button>
+    </div>
+  </form>
+</dialog>
 
 <!-- ================= MOI TRUONG ================= -->
 <section class="tab" data-tab="env" hidden>
@@ -518,6 +573,7 @@
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:13.5px">
       <label class="toggle"><input type="checkbox" data-tg-ev="attend"> Điểm danh thành công</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="dup"> Quét lại khi đã điểm danh</label>
       <label class="toggle"><input type="checkbox" data-tg-ev="wrongClass"> Quét sai lớp</label>
       <label class="toggle"><input type="checkbox" data-tg-ev="invalid"> Thẻ lạ</label>
       <label class="toggle"><input type="checkbox" data-tg-ev="env"> Cảnh báo nhiệt độ / độ ẩm</label>
@@ -594,7 +650,8 @@
       <li><strong>Tạo Khu → Khoa → Lớp</strong> ở mục phía trên.</li>
       <li><strong>Thêm sinh viên</strong> (tab Sinh viên): nhập tên, chọn lớp, bấm <strong>+ Thêm (quẹt thẻ)</strong> rồi quẹt thẻ. Hoặc bấm nhanh nút <strong>BOOT</strong> trên board — thẻ có tên tạm <em>SV n</em>, sửa lại trong bảng.</li>
       <li><strong>Điểm danh theo lớp:</strong> chọn ở ô “Lớp đang điểm danh” (tab Tổng quan). Board áp dụng trong ~3 giây.</li>
-      <li><strong>Lọc theo khu / khoa / lớp</strong> bằng thanh Lọc — thống kê, danh sách, lịch sử và CSV đều lọc theo.</li>
+      <li><strong>Lọc theo khu / khoa / lớp</strong> bằng thanh Lọc — thống kê, danh sách và lịch sử đều lọc theo.</li>
+      <li><strong>Xuất điểm danh</strong> (tab Lịch sử → <em>Xuất điểm danh…</em>): chọn khu / khoa / lớp và khoảng ngày, tải <em>Bảng điểm danh</em> (có mặt / vắng theo ngày) hoặc <em>Lịch sử quét</em> dạng CSV.</li>
       <li>Bản ghi hiện ra gần như ngay khi quẹt thẻ. Mọi thay đổi <strong>không cần nạp lại code</strong>.</li>
     </ol>
   </div>
@@ -1180,7 +1237,7 @@ $("buzzTestBtn").addEventListener("click", function () {
 });
 
 // ---------- Thong bao Telegram ----------
-var TG_EVENTS = ["attend", "wrongClass", "invalid", "env", "device"];
+var TG_EVENTS = ["attend", "dup", "wrongClass", "invalid", "env", "device"];
 function tgEvInputs() { return Array.prototype.slice.call(document.querySelectorAll("[data-tg-ev]")); }
 
 function renderTelegram() {
@@ -1551,19 +1608,164 @@ function esc(s) {
   });
 }
 
-// ---------- Xuat CSV ----------
-function exportCSV() {
-  var list = visibleRecords();
-  if (!list.length) { alert("Không có dữ liệu để xuất."); return; }
+// ---------- Xuat diem danh: chon Khu / Khoa / Lop + khoang ngay ----------
+var xArea = "", xFac = "", xClass = "";
 
-  var rows = [["STT", "Thoi gian", "Ho ten", "Lop", "Khoa", "Khu", "UID", "Nhiet do (C)", "Do am (%)"]];
-  list.forEach(function (r, i) {
-    var inf = infoOfUID(r.uid);
-    rows.push([i + 1, fmtDateTime(r.timestamp), nameOf(r.uid, r.name), inf.className, inf.facName, inf.areaName, r.uid,
-               r.temperature == null ? "" : r.temperature,
-               r.humidity == null ? "" : r.humidity]);
+function xMatches(uid) {
+  if (!xArea && !xFac && !xClass) return true;
+  var i = infoOfUID(uid);
+  if (xClass === "__none") return !i.classId;
+  if (xClass && i.classId !== xClass) return false;
+  if (xFac && i.facId !== xFac) return false;
+  if (xArea && i.areaId !== xArea) return false;
+  return true;
+}
+function xScopeText() {
+  if (xClass === "__none") return "Chưa xếp lớp";
+  if (xClass) { var c = classOf(xClass); return withPrefix("Lớp", c && c.name); }
+  if (xFac)   { var f = facOf(xFac);     return withPrefix("Khoa", f && f.name); }
+  if (xArea)  return withPrefix("Khu", areaName(xArea));
+  return "Toàn trường";
+}
+function xMode() {
+  var el = document.querySelector('input[name="xMode"]:checked');
+  return el ? el.value : "sheet";
+}
+function xRange() {
+  var from = $("xFrom").value, to = $("xTo").value;
+  if (from && to && from > to) { var t = from; from = to; to = t; }
+  return { from: from, to: to };
+}
+function inRange(iso, rg) {
+  if (rg.from && iso < rg.from) return false;
+  if (rg.to && iso > rg.to) return false;
+  return true;
+}
+// Ban ghi trong pham vi xuat, cu nhat truoc
+function xRecords() {
+  var rg = xRange();
+  return records.filter(function (r) {
+    if (!r.timestamp || !xMatches(r.uid)) return false;
+    return inRange(isoOf(r.timestamp), rg);
+  }).sort(function (a, b) { return a.timestamp - b.timestamp; });
+}
+// Ngay dua vao bang: ngay co it nhat 1 luot quet (bo ngay nghi), luon gom ngay chon neu chi 1 ngay
+function xDays(list) {
+  var rg = xRange(), set = {};
+  list.forEach(function (r) { set[isoOf(r.timestamp)] = 1; });
+  if (rg.from && rg.from === rg.to) set[rg.from] = 1;
+  return Object.keys(set).sort();
+}
+function xRoster() {
+  return roster.filter(function (s) { return xMatches(s.uid); }).sort(function (a, b) {
+    var ia = infoOfUID(a.uid), ib = infoOfUID(b.uid);
+    return (ia.className || "~").localeCompare(ib.className || "~", "vi", { numeric: true }) ||
+           String(a.name).localeCompare(String(b.name), "vi");
   });
+}
 
+function renderExportFilters() {
+  var aOpts = areaIds().map(function (id) { return { id: id, label: areaName(id) }; });
+  if (xArea && !org.areas[xArea]) xArea = "";
+  var fIds = facIds().filter(function (id) { return !xArea || (facOf(id) || {}).area === xArea; });
+  if (xFac && fIds.indexOf(xFac) === -1) xFac = "";
+  var cIds = classIds().filter(function (id) {
+    var c = classOf(id), f = facOf(c.faculty);
+    if (xFac && c.faculty !== xFac) return false;
+    if (xArea && (!f || f.area !== xArea)) return false;
+    return true;
+  });
+  if (xClass && xClass !== "__none" && cIds.indexOf(xClass) === -1) xClass = "";
+  var cOpts = cIds.map(function (id) { return { id: id, label: classOf(id).name }; });
+  cOpts.push({ id: "__none", label: "⚠ Chưa xếp lớp" });
+
+  $("xArea").innerHTML = optionsHTML(aOpts, xArea, "Tất cả khu");
+  $("xFac").innerHTML = optionsHTML(fIds.map(function (id) { return { id: id, label: facOf(id).name }; }), xFac, "Tất cả khoa");
+  $("xClass").innerHTML = optionsHTML(cOpts, xClass, "Tất cả lớp");
+  renderExportSummary();
+}
+
+function renderExportSummary() {
+  var list = xRecords(), rg = xRange();
+  var when = rg.from && rg.to ? (rg.from === rg.to ? "ngày " + rg.from : rg.from + " → " + rg.to)
+           : rg.from ? "từ " + rg.from : rg.to ? "đến " + rg.to : "tất cả ngày";
+  var txt = esc(xScopeText()) + " · " + esc(when) + ": ";
+  if (xMode() === "sheet") {
+    var n = xRoster().length, d = xDays(list).length;
+    txt += "<strong>" + n + "</strong> sinh viên × <strong>" + d + "</strong> ngày có điểm danh";
+  } else {
+    txt += "<strong>" + list.length + "</strong> lượt quét";
+  }
+  $("xSummary").innerHTML = txt;
+}
+
+function openExport() {
+  // Mac dinh theo thanh Loc va ngay dang xem
+  xArea = fArea; xFac = fFac; xClass = fClass;
+  $("xFrom").value = filterDate || "";
+  $("xTo").value = filterDate || "";
+  renderExportFilters();
+  var dlg = $("exportDlg");
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+}
+function closeExport() {
+  var dlg = $("exportDlg");
+  if (dlg.close) dlg.close(); else dlg.removeAttribute("open");
+}
+
+function exportCSV() {
+  var list = xRecords(), rows;
+  if (xMode() === "sheet") {
+    var stu = xRoster();
+    if (!stu.length) { alert("Không có sinh viên nào thuộc " + xScopeText() + "."); return; }
+    var days = xDays(list);
+    if (!days.length) { alert("Không có ngày nào có điểm danh trong khoảng đã chọn."); return; }
+    // first[uid][ngay] = luot quet dau tien
+    var first = {};
+    list.forEach(function (r) {
+      var k = normUID(r.uid), d = isoOf(r.timestamp);
+      first[k] = first[k] || {};
+      if (!first[k][d]) first[k][d] = r;   // list da sap cu -> moi
+    });
+    var head = ["STT", "Ho ten", "UID", "Lop", "Khoa", "Khu"];
+    days.forEach(function (d) { head.push(d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4)); });
+    head.push("So buoi co mat", "So buoi vang");
+    rows = [head];
+    stu.forEach(function (s, i) {
+      var inf = infoOfUID(s.uid), k = normUID(s.uid), have = 0;
+      var row = [i + 1, s.name, fmtUID(normUID(s.uid)), inf.className, inf.facName, inf.areaName];
+      days.forEach(function (d) {
+        var r = first[k] && first[k][d];
+        if (r) have++;
+        row.push(r ? fmtTime(r.timestamp) : "Vang");
+      });
+      row.push(have, days.length - have);
+      rows.push(row);
+    });
+  } else {
+    if (!list.length) { alert("Không có lượt quét nào trong phạm vi đã chọn."); return; }
+    rows = [["STT", "Thoi gian", "Ho ten", "Lop", "Khoa", "Khu", "UID", "Nhiet do (C)", "Do am (%)"]];
+    list.forEach(function (r, i) {
+      var inf = infoOfUID(r.uid);
+      rows.push([i + 1, fmtDateTime(r.timestamp), nameOf(r.uid, r.name), inf.className, inf.facName, inf.areaName, r.uid,
+                 r.temperature == null ? "" : r.temperature,
+                 r.humidity == null ? "" : r.humidity]);
+    });
+  }
+
+  var rg = xRange();
+  var dateSlug = rg.from && rg.to ? (rg.from === rg.to ? rg.from : rg.from + "_den_" + rg.to)
+               : rg.from ? "tu_" + rg.from : rg.to ? "den_" + rg.to : "tat_ca";
+  downloadCSV(rows, (xMode() === "sheet" ? "bang_diem_danh_" : "lich_su_quet_") + slugify(xScopeText()) + "_" + dateSlug + ".csv");
+  closeExport();
+}
+
+function slugify(s) {
+  return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+    .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+
+function downloadCSV(rows, filename) {
   var csv = rows.map(function (row) {
     return row.map(function (cell) {
       return '"' + String(cell).replace(/"/g, '""') + '"';
@@ -1574,11 +1776,11 @@ function exportCSV() {
   var blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  var scopeSlug = scopeText().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
-    .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  a.download = "diem_danh_" + scopeSlug + "_" + (filterDate || "tat_ca") + ".csv";
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 }
 
 // ---------- Su kien ----------
@@ -1619,7 +1821,26 @@ $("searchIn").addEventListener("input", function () {
   renderChart();
 });
 
-$("csvBtn").addEventListener("click", exportCSV);
+$("csvBtn").addEventListener("click", openExport);
+$("xArea").addEventListener("change", function () { xArea = this.value; xFac = ""; xClass = ""; renderExportFilters(); });
+$("xFac").addEventListener("change", function () {
+  xFac = this.value; xClass = "";
+  // Chon khoa -> tu dien khu cua khoa do
+  var f = facOf(xFac); if (f && f.area) xArea = f.area;
+  renderExportFilters();
+});
+$("xClass").addEventListener("change", function () {
+  xClass = this.value;
+  var c = classOf(xClass), f = c && facOf(c.faculty);
+  if (c) { xFac = c.faculty || xFac; if (f && f.area) xArea = f.area; }
+  renderExportFilters();
+});
+["xFrom", "xTo"].forEach(function (id) { $(id).addEventListener("change", renderExportSummary); });
+Array.prototype.forEach.call(document.querySelectorAll('input[name="xMode"]'), function (el) {
+  el.addEventListener("change", renderExportSummary);
+});
+$("xGo").addEventListener("click", exportCSV);
+$("xCancel").addEventListener("click", closeExport);
 
 $("clearBtn").addEventListener("click", function () {
   if (!records.length) { alert("Không có dữ liệu để xoá."); return; }

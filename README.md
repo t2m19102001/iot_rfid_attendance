@@ -117,6 +117,7 @@ ESP32 gửi tin nhắn về Telegram khi có sự kiện, và trả lời lệnh
 | Sự kiện | Tin nhắn |
 |---|---|
 | Điểm danh thành công | ✅ Tên SV, lớp đang điểm danh, UID, giờ quẹt, nhiệt độ/độ ẩm — gửi **sau khi bản ghi đã lên Firebase**, bản gửi bù sau khi mất mạng có ghi chú |
+| Đã điểm danh rồi | ℹ️ SV quẹt lại khi đã điểm danh hôm nay: tên, lớp, UID, giờ quẹt (cùng 1 thẻ chỉ báo 1 lần/phút) |
 | Quét sai lớp | ⚠️ Tên SV, lớp đang điểm danh |
 | Thẻ lạ | ❌ UID thẻ (cùng 1 thẻ chỉ báo 1 lần/phút) |
 | Môi trường | 🔥/❄️/💦/🏜 Bắt đầu và kết thúc vượt ngưỡng, lỗi cảm biến DHT22 |

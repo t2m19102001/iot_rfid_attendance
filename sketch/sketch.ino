@@ -94,7 +94,8 @@ const uint8_t TG_WRONG   = 2;    // quet sai lop
 const uint8_t TG_INVALID = 4;    // the la chua dang ky
 const uint8_t TG_ENV     = 8;    // canh bao nhiet do / do am / loi cam bien
 const uint8_t TG_DEVICE  = 16;   // board khoi dong / co mang lai
-const uint8_t TG_ALL     = 31;
+const uint8_t TG_DUP     = 32;   // SV quet lai khi da diem danh hom nay
+const uint8_t TG_ALL     = 63;
 const uint8_t TG_TEST    = 0;    // tin gui thu / tra loi lenh bot - luon gui neu da cau hinh
 
 // Cau hinh hien hanh (doc/ghi khi LOCK). tgToken/tgChat rong = dung gia tri trong secrets.h
@@ -576,6 +577,24 @@ void handleAttendance(String uidSpaced) {
     lcd->print("Da diem danh roi");
     beep(1, 400);
     showResult(1200);
+    // Bao Telegram "da diem danh roi"; cung 1 the quet lien tuc -> chi bao 1 lan moi phut
+    static String lastDupUid = "";
+    static unsigned long lastDupAt = 0;
+    if (key != lastDupUid || millis() - lastDupAt >= 60000) {
+      lastDupUid = key;
+      lastDupAt = millis();
+      LOCK();
+      String myCls = classOfStudent(key);
+      String clsName = (myCls.length() && myCls == sessionClass) ? sessionClassName : "";
+      UNLOCK();
+      String msg = "ℹ️ <b>Đã điểm danh rồi</b>\n"
+                   "👤 " + htmlEscape(name) + "\n";
+      if (clsName.length()) msg += "🏫 Lớp: " + htmlEscape(clsName) + "\n";
+      msg += "🏷 UID: <code>" + uidSpaced + "</code>\n"
+             "📌 Sinh viên đã điểm danh hôm nay, lượt quét này không được tính thêm\n"
+             "🕒 " + fmtEpoch(currentEpoch());
+      tgNotify(TG_DUP, msg);
+    }
     return;
   }
 
@@ -2048,7 +2067,8 @@ void syncTelegramFromCloud() {
                ",\"wrongClass\":" + String(mask & TG_WRONG   ? "true" : "false") +
                ",\"invalid\":"    + String(mask & TG_INVALID ? "true" : "false") +
                ",\"env\":"        + String(mask & TG_ENV     ? "true" : "false") +
-               ",\"device\":"     + String(mask & TG_DEVICE  ? "true" : "false") + "}}";
+               ",\"device\":"     + String(mask & TG_DEVICE  ? "true" : "false") +
+               ",\"dup\":"        + String(mask & TG_DUP     ? "true" : "false") + "}}";
     HTTPClient& put = fbBegin("https://" + String(firebaseHost) + "/telegram.json?auth=" + String(firebaseAuth));
     put.addHeader("Content-Type", "application/json");
     put.setTimeout(5000);
@@ -2073,6 +2093,7 @@ void syncTelegramFromCloud() {
   if (e["invalid"]    | true) nMask |= TG_INVALID;
   if (e["env"]        | true) nMask |= TG_ENV;
   if (e["device"]     | true) nMask |= TG_DEVICE;
+  if (e["dup"]        | true) nMask |= TG_DUP;
   double testAt = doc["testAt"] | 0.0;
 
   LOCK();
