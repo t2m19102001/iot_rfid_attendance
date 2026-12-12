@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sơ đồ đấu nối - Điểm danh RFID (ESP32 + RC522)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    margin: 0; padding: 32px 24px 64px;
+    background: #f8f9fa; color: #212529; line-height: 1.6;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: #868e96; margin: 0 0 28px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 2px solid #dee2e6; }
+  .card { background: #fff; border: 1px solid #dee2e6; border-radius: 12px; padding: 16px; }
+  svg { width: 100%; height: auto; display: block; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid #dee2e6; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #e9ecef; font-size: 15px; }
+  th { background: #f1f3f5; font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  .grp td { background: #f8f9fa; font-weight: 600; color: #495057; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; border: 1px solid rgba(0,0,0,.2); }
+  .warn { background: #fff4e6; border: 1px solid #ffd8a8; border-left: 5px solid #f76707; border-radius: 10px; padding: 14px 18px; margin: 14px 0; }
+  .ok { background: #ebfbee; border: 1px solid #b2f2bb; border-left: 5px solid #2f9e44; border-radius: 10px; padding: 14px 18px; margin: 14px 0; }
+  code { background: #f1f3f5; padding: 2px 6px; border-radius: 4px; font-size: 14px; }
+  ol li, ul li { margin: 6px 0; }
+  @media print { body { background: #fff; padding: 0; } .card, table { border-color: #999; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Sơ đồ đấu nối — Điểm danh sinh viên bằng RFID</h1>
+<p class="sub">ESP32 DevKit V1 + RC522 + LCD1602 (I2C) + DHT22 + module còi 3 chân + 2 LED</p>
+
+<div class="warn">
+<strong>ĐỌC TRƯỚC — board ESP32 38 chân quá rộng so với breadboard</strong>
+<p>Board 38 chân rộng đúng bằng 10 cột <code>a</code>→<code>j</code>. Khi cắm xuống, 2 hàng chân rơi vào cột <code>a</code> và cột <code>j</code>, còn các lỗ trống cùng hàng (b, c, d, e và f, g, h, i) <strong>bị thân board che mất</strong> nên không luồn dây vào được. Chọn 1 trong 3 cách sau:</p>
+<ol>
+  <li><strong>Dây jumper cái–đực (khuyên dùng, làm được ngay):</strong> KHÔNG cắm ESP32 lên breadboard. Để ESP32 nằm cạnh breadboard, đầu <em>cái</em> của dây chụp thẳng vào chân ESP32, đầu <em>đực</em> cắm xuống breadboard. Breadboard chỉ dùng để chia nguồn và chứa LED / điện trở / module còi.</li>
+  <li><strong>Ghép 2 breadboard:</strong> mua thêm 1 breadboard, tháo thanh rail nguồn ở 2 cạnh đối diện rồi đẩy 2 board sát nhau, cắm ESP32 vắt qua chỗ ghép — khi đó mỗi hàng chân vẫn còn 3–4 lỗ trống bên ngoài để cắm dây.</li>
+  <li><strong>Cắm lệch 1 bên:</strong> chỉ cắm hàng chân TRÁI vào breadboard (cột a→e), để hàng chân PHẢI thò ra ngoài mép breadboard, rồi dùng dây cái–đực cho các chân bên phải (G13, G14, 3V3). Cách này board kênh, dễ tuột — chỉ dùng tạm.</li>
+</ol>
+<p>Với đồ án này, cách 1 là nhanh và chắc chắn nhất. Sơ đồ bên dưới vẫn đúng nguyên — chỉ khác ở chỗ dây đi thẳng từ chân ESP32 sang breadboard thay vì ESP32 cắm trên breadboard.</p>
+</div>
+
+<div class="card">
+<svg viewBox="0 0 1500 1180" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+
+  <!-- ============ RAILS ============ -->
+  <rect x="60" y="60" width="1400" height="14" rx="7" fill="#e03131"/>
+  <text x="72" y="48" font-size="18" font-weight="700" fill="#c92a2a">RAIL + (3.3V) — hàng nguồn dương trên breadboard</text>
+
+  <rect x="60" y="1100" width="1400" height="14" rx="7" fill="#343a40"/>
+  <text x="72" y="1146" font-size="18" font-weight="700" fill="#343a40">RAIL − (GND) — hàng nguồn âm trên breadboard</text>
+
+  <!-- ============ ESP32 ============ -->
+  <rect x="710" y="150" width="80" height="22" rx="4" fill="#868e96"/>
+  <text x="750" y="142" font-size="13" fill="#868e96" text-anchor="middle">USB</text>
+  <rect x="590" y="170" width="320" height="810" rx="14" fill="#ffffff" stroke="#495057" stroke-width="3"/>
+  <text x="750" y="552" font-size="34" font-weight="700" fill="#343a40" text-anchor="middle">ESP32</text>
+  <text x="750" y="588" font-size="22" fill="#868e96" text-anchor="middle">DevKit V1</text>
+  <text x="760" y="712" font-size="13" fill="#adb5bd" text-anchor="middle">(thứ tự chân trên hình chỉ là minh hoạ —</text>
+  <text x="760" y="732" font-size="13" fill="#adb5bd" text-anchor="middle">tìm chân thật theo chữ in trên board)</text>
+
+  <!-- ESP32 left pin stubs -->
+  <g fill="#868e96">
+    <rect x="574" y="195" width="16" height="10"/>
+    <rect x="574" y="255" width="16" height="10"/>
+    <rect x="574" y="295" width="16" height="10"/>
+    <rect x="574" y="335" width="16" height="10"/>
+    <rect x="574" y="375" width="16" height="10"/>
+    <rect x="574" y="415" width="16" height="10"/>
+    <rect x="574" y="640" width="16" height="10"/>
+    <rect x="574" y="795" width="16" height="10"/>
+    <rect x="574" y="895" width="16" height="10"/>
+    <rect x="574" y="945" width="16" height="10"/>
+  </g>
+  <g font-size="18" font-weight="700" text-anchor="start">
+    <text x="604" y="206" fill="#c92a2a">3V3</text>
+    <text x="604" y="266" fill="#343a40">D5</text>
+    <text x="604" y="306" fill="#343a40">D18</text>
+    <text x="604" y="346" fill="#343a40">D23</text>
+    <text x="604" y="386" fill="#343a40">D19</text>
+    <text x="604" y="426" fill="#343a40">D4</text>
+    <text x="604" y="651" fill="#343a40">D15</text>
+    <text x="604" y="806" fill="#343a40">D2</text>
+    <text x="604" y="906" fill="#343a40">D14</text>
+    <text x="604" y="956" fill="#343a40">GND</text>
+  </g>
+
+  <!-- ESP32 right pin stubs -->
+  <g fill="#868e96">
+    <rect x="910" y="255" width="16" height="10"/>
+    <rect x="910" y="295" width="16" height="10"/>
+    <rect x="910" y="555" width="16" height="10"/>
+  </g>
+  <g font-size="18" font-weight="700" text-anchor="end" fill="#343a40">
+    <text x="896" y="266">D21</text>
+    <text x="896" y="306">D22</text>
+    <text x="896" y="566">D13</text>
+  </g>
+
+  <!-- ESP32 power to rails -->
+  <polyline points="574,200 548,200 548,74" fill="none" stroke="#e03131" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="548" cy="67" r="7" fill="#e03131"/>
+  <text x="500" y="110" font-size="14" font-weight="600" fill="#c92a2a" text-anchor="end">ESP32 cấp 3.3V ↑</text>
+
+  <polyline points="574,950 548,950 548,1100" fill="none" stroke="#343a40" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="548" cy="1107" r="7" fill="#343a40"/>
+  <text x="500" y="1050" font-size="14" font-weight="600" fill="#343a40" text-anchor="end">ESP32 cấp GND ↓</text>
+
+  <!-- ============ RC522 ============ -->
+  <rect x="160" y="180" width="310" height="300" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="2.5"/>
+  <text x="315" y="214" font-size="20" font-weight="700" fill="#1864ab" text-anchor="middle">Module RFID RC522</text>
+  <g fill="#868e96">
+    <rect x="144" y="245" width="16" height="10"/>
+    <rect x="144" y="285" width="16" height="10"/>
+    <rect x="470" y="255" width="16" height="10"/>
+    <rect x="470" y="295" width="16" height="10"/>
+    <rect x="470" y="335" width="16" height="10"/>
+    <rect x="470" y="375" width="16" height="10"/>
+    <rect x="470" y="415" width="16" height="10"/>
+  </g>
+  <g font-size="16" font-weight="600">
+    <text x="174" y="256" fill="#c92a2a">3.3V</text>
+    <text x="174" y="296" fill="#343a40">GND</text>
+    <text x="456" y="266" fill="#343a40" text-anchor="end">SDA (SS)</text>
+    <text x="456" y="306" fill="#343a40" text-anchor="end">SCK</text>
+    <text x="456" y="346" fill="#343a40" text-anchor="end">MOSI</text>
+    <text x="456" y="386" fill="#343a40" text-anchor="end">MISO</text>
+    <text x="456" y="426" fill="#343a40" text-anchor="end">RST</text>
+  </g>
+  <text x="315" y="460" font-size="14" fill="#868e96" text-anchor="middle">IRQ: bỏ trống, không nối</text>
+
+  <!-- RC522 signal wires -->
+  <line x1="486" y1="260" x2="574" y2="260" stroke="#2f9e44" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="486" y1="300" x2="574" y2="300" stroke="#f59f00" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="486" y1="340" x2="574" y2="340" stroke="#1971c2" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="486" y1="380" x2="574" y2="380" stroke="#fd7e14" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="486" y1="420" x2="574" y2="420" stroke="#7048e8" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- RC522 power tags -->
+  <line x1="144" y1="250" x2="104" y2="250" stroke="#e03131" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="236" width="90" height="28" rx="6" fill="#ffe3e3" stroke="#e03131" stroke-width="2"/>
+  <text x="59" y="255" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">RAIL +</text>
+  <line x1="144" y1="290" x2="104" y2="290" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="276" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="59" y="295" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ MODULE COI 3 CHAN (VCC / I/O / GND) ============ -->
+  <rect x="160" y="595" width="310" height="90" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="2.5"/>
+  <text x="315" y="622" font-size="18" font-weight="700" fill="#e67700" text-anchor="middle">Module còi 3 chân</text>
+  <g fill="#868e96">
+    <rect x="144" y="630" width="16" height="10"/>
+    <rect x="144" y="660" width="16" height="10"/>
+    <rect x="470" y="645" width="16" height="10"/>
+  </g>
+  <text x="168" y="640" font-size="14" font-weight="700" fill="#343a40">VCC</text>
+  <text x="168" y="670" font-size="14" font-weight="700" fill="#343a40">GND</text>
+  <text x="462" y="655" font-size="14" font-weight="700" fill="#343a40" text-anchor="end">I/O</text>
+  <line x1="486" y1="650" x2="574" y2="650" stroke="#fd7e14" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="144" y1="635" x2="104" y2="635" stroke="#e03131" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="621" width="90" height="28" rx="6" fill="#ffe3e3" stroke="#e03131" stroke-width="2"/>
+  <text x="59" y="640" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">RAIL +</text>
+  <line x1="144" y1="665" x2="104" y2="665" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="651" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="59" y="670" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ LED XANH ============ -->
+  <rect x="160" y="745" width="310" height="90" rx="10" fill="#ebfbee" stroke="#2f9e44" stroke-width="2.5"/>
+  <text x="174" y="772" font-size="16" font-weight="700" fill="#2b8a3e">LED xanh (điểm danh OK)</text>
+  <g fill="#868e96">
+    <rect x="144" y="795" width="16" height="10"/>
+    <rect x="470" y="795" width="16" height="10"/>
+  </g>
+  <line x1="160" y1="800" x2="250" y2="800" stroke="#343a40" stroke-width="3"/>
+  <line x1="250" y1="784" x2="250" y2="816" stroke="#2f9e44" stroke-width="4"/>
+  <polygon points="284,783 284,817 252,800" fill="#2f9e44"/>
+  <line x1="284" y1="800" x2="320" y2="800" stroke="#343a40" stroke-width="3"/>
+  <rect x="320" y="788" width="66" height="24" rx="3" fill="#fff" stroke="#343a40" stroke-width="2"/>
+  <text x="353" y="805" font-size="13" font-weight="700" fill="#343a40" text-anchor="middle">220Ω</text>
+  <line x1="386" y1="800" x2="470" y2="800" stroke="#343a40" stroke-width="3"/>
+  <text x="238" y="832" font-size="12" fill="#868e96" text-anchor="end">C (chân ngắn)</text>
+  <line x1="486" y1="800" x2="574" y2="800" stroke="#2f9e44" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="144" y1="800" x2="104" y2="800" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="786" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="59" y="805" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ LED DO ============ -->
+  <rect x="160" y="845" width="310" height="90" rx="10" fill="#fff5f5" stroke="#e03131" stroke-width="2.5"/>
+  <text x="174" y="872" font-size="16" font-weight="700" fill="#c92a2a">LED đỏ (thẻ không hợp lệ)</text>
+  <g fill="#868e96">
+    <rect x="144" y="895" width="16" height="10"/>
+    <rect x="470" y="895" width="16" height="10"/>
+  </g>
+  <line x1="160" y1="900" x2="250" y2="900" stroke="#343a40" stroke-width="3"/>
+  <line x1="250" y1="884" x2="250" y2="916" stroke="#e03131" stroke-width="4"/>
+  <polygon points="284,883 284,917 252,900" fill="#e03131"/>
+  <line x1="284" y1="900" x2="320" y2="900" stroke="#343a40" stroke-width="3"/>
+  <rect x="320" y="888" width="66" height="24" rx="3" fill="#fff" stroke="#343a40" stroke-width="2"/>
+  <text x="353" y="905" font-size="13" font-weight="700" fill="#343a40" text-anchor="middle">220Ω</text>
+  <line x1="386" y1="900" x2="470" y2="900" stroke="#343a40" stroke-width="3"/>
+  <text x="238" y="932" font-size="12" fill="#868e96" text-anchor="end">C (chân ngắn)</text>
+  <line x1="486" y1="900" x2="574" y2="900" stroke="#e03131" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="144" y1="900" x2="104" y2="900" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="14" y="886" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="59" y="905" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ LCD1602 ============ -->
+  <rect x="1030" y="180" width="310" height="240" rx="10" fill="#f3f0ff" stroke="#7048e8" stroke-width="2.5"/>
+  <text x="1185" y="214" font-size="20" font-weight="700" fill="#5f3dc4" text-anchor="middle">LCD1602 + I2C</text>
+  <g fill="#868e96">
+    <rect x="1014" y="255" width="16" height="10"/>
+    <rect x="1014" y="295" width="16" height="10"/>
+    <rect x="1340" y="345" width="16" height="10"/>
+    <rect x="1340" y="385" width="16" height="10"/>
+  </g>
+  <g font-size="16" font-weight="600">
+    <text x="1044" y="266" fill="#343a40">SDA</text>
+    <text x="1044" y="306" fill="#343a40">SCL</text>
+    <text x="1326" y="356" fill="#c92a2a" text-anchor="end">VCC</text>
+    <text x="1326" y="396" fill="#343a40" text-anchor="end">GND</text>
+  </g>
+  <line x1="926" y1="260" x2="1014" y2="260" stroke="#2f9e44" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="926" y1="300" x2="1014" y2="300" stroke="#f59f00" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="1356" y1="350" x2="1396" y2="350" stroke="#e03131" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="1396" y="336" width="90" height="28" rx="6" fill="#ffe3e3" stroke="#e03131" stroke-width="2"/>
+  <text x="1441" y="355" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">RAIL +</text>
+  <line x1="1356" y1="390" x2="1396" y2="390" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="1396" y="376" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="1441" y="395" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ DHT22 ============ -->
+  <rect x="1030" y="490" width="310" height="210" rx="10" fill="#e6fcf5" stroke="#0ca678" stroke-width="2.5"/>
+  <text x="1185" y="524" font-size="20" font-weight="700" fill="#087f5b" text-anchor="middle">DHT22</text>
+  <g fill="#868e96">
+    <rect x="1014" y="555" width="16" height="10"/>
+    <rect x="1340" y="615" width="16" height="10"/>
+    <rect x="1340" y="655" width="16" height="10"/>
+  </g>
+  <g font-size="16" font-weight="600">
+    <text x="1044" y="566" fill="#343a40">DATA</text>
+    <text x="1330" y="608" fill="#c92a2a" text-anchor="end">VCC</text>
+    <text x="1326" y="666" fill="#343a40" text-anchor="end">GND</text>
+  </g>
+  <line x1="926" y1="560" x2="1014" y2="560" stroke="#2f9e44" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- pull-up -->
+  <line x1="1030" y1="560" x2="1110" y2="560" stroke="#2f9e44" stroke-width="3"/>
+  <line x1="1110" y1="620" x2="1340" y2="620" stroke="#e03131" stroke-width="3"/>
+  <line x1="1110" y1="560" x2="1110" y2="578" stroke="#343a40" stroke-width="3"/>
+  <rect x="1098" y="578" width="24" height="24" rx="3" fill="#fff" stroke="#343a40" stroke-width="2"/>
+  <line x1="1110" y1="602" x2="1110" y2="620" stroke="#343a40" stroke-width="3"/>
+  <circle cx="1110" cy="560" r="5" fill="#2f9e44"/>
+  <circle cx="1110" cy="620" r="5" fill="#e03131"/>
+  <text x="1134" y="596" font-size="14" font-weight="700" fill="#343a40">4.7kΩ (pull-up bắt buộc)</text>
+  <line x1="1356" y1="620" x2="1396" y2="620" stroke="#e03131" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="1396" y="606" width="90" height="28" rx="6" fill="#ffe3e3" stroke="#e03131" stroke-width="2"/>
+  <text x="1441" y="625" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">RAIL +</text>
+  <line x1="1356" y1="660" x2="1396" y2="660" stroke="#343a40" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="1396" y="646" width="90" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+  <text x="1441" y="665" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">RAIL −</text>
+
+  <!-- ============ LEGEND ============ -->
+  <rect x="1000" y="760" width="470" height="300" rx="12" fill="#ffffff" stroke="#adb5bd" stroke-width="2"/>
+  <text x="1024" y="794" font-size="18" font-weight="700" fill="#343a40">Ghi chú</text>
+  <g font-size="14" fill="#495057">
+    <text x="1024" y="826">▪ Tag "RAIL +" = cắm vào hàng nguồn đỏ (+)</text>
+    <text x="1024" y="852">▪ Tag "RAIL −" = cắm vào hàng nguồn xanh/đen (−)</text>
+    <text x="1024" y="884" font-weight="700" fill="#c92a2a">⚠ RC522 chỉ 3.3V — KHÔNG cắm 5V (cháy module)</text>
+    <text x="1024" y="910" font-weight="700" fill="#e8590c">⚠ DHT22 bắt buộc có điện trở 4.7kΩ DATA ↔ VCC</text>
+    <text x="1024" y="936" font-weight="700" fill="#e8590c">⚠ LED: chân dài = A (anode), chân ngắn = C (cathode)</text>
+    <text x="1024" y="968">▪ LCD nếu chữ quá mờ → đổi VCC sang chân 5V/VIN</text>
+    <text x="1024" y="994">▪ Thứ tự chân ESP32 trên hình chỉ là minh hoạ,</text>
+    <text x="1024" y="1016">   hãy tìm đúng chân theo chữ in trên board thật</text>
+    <text x="1024" y="1044">▪ Màu dây chỉ để dễ phân biệt, không bắt buộc</text>
+  </g>
+
+</svg>
+</div>
+
+<h2>Bản đồ chân trên board thật của bạn (ESP32-WROOM-32, 38 chân)</h2>
+<p>Cầm board với <strong>cổng USB hướng lên trên</strong>, nhìn từ mặt có chữ. Số thứ tự để bạn dễ đếm. Chân nào không tô màu là không dùng trong đồ án này.</p>
+
+<div class="card">
+<svg viewBox="0 0 900 1060" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <!-- USB -->
+  <rect x="420" y="38" width="60" height="24" rx="4" fill="#adb5bd"/>
+  <text x="450" y="30" font-size="13" fill="#868e96" text-anchor="middle">USB-C (hướng lên)</text>
+
+  <!-- board -->
+  <rect x="300" y="60" width="300" height="945" rx="10" fill="#10302b" stroke="#0ca678" stroke-width="3"/>
+  <text transform="rotate(-90 450 540)" x="450" y="540" font-size="20" font-weight="700" fill="#38d9a9" text-anchor="middle">ESP32-WROOM-32 · 38 chân</text>
+
+  <!-- ===== LEFT PINS ===== -->
+  <g>
+    <!-- 1 CLK --><rect x="284" y="95" width="16" height="10" fill="#ced4da"/><text x="312" y="105" font-size="11" fill="#5c9e8e">1</text><text x="336" y="106" font-size="15" font-weight="700" fill="#63e6be">CLK</text>
+    <!-- 2 SD0 --><rect x="284" y="142" width="16" height="10" fill="#ced4da"/><text x="312" y="152" font-size="11" fill="#5c9e8e">2</text><text x="336" y="153" font-size="15" font-weight="700" fill="#63e6be">SD0</text>
+    <!-- 3 SD1 --><rect x="284" y="189" width="16" height="10" fill="#ced4da"/><text x="312" y="199" font-size="11" fill="#5c9e8e">3</text><text x="336" y="200" font-size="15" font-weight="700" fill="#63e6be">SD1</text>
+    <!-- 4 G15 --><rect x="284" y="236" width="16" height="10" fill="#ced4da"/><text x="312" y="246" font-size="11" fill="#5c9e8e">4</text><text x="336" y="247" font-size="15" font-weight="700" fill="#ffd43b">G15</text>
+    <line x1="266" y1="241" x2="284" y2="241" stroke="#fd7e14" stroke-width="3.5"/>
+    <rect x="36" y="227" width="230" height="28" rx="6" fill="#fff4e6" stroke="#fd7e14" stroke-width="2"/>
+    <text x="151" y="246" font-size="14" font-weight="700" fill="#e8590c" text-anchor="middle">Còi (I/O)</text>
+    <!-- 5 G2 --><rect x="284" y="283" width="16" height="10" fill="#ced4da"/><text x="312" y="293" font-size="11" fill="#5c9e8e">5</text><text x="336" y="294" font-size="15" font-weight="700" fill="#ffd43b">G2</text>
+    <line x1="266" y1="288" x2="284" y2="288" stroke="#2f9e44" stroke-width="3.5"/>
+    <rect x="36" y="274" width="230" height="28" rx="6" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+    <text x="151" y="293" font-size="14" font-weight="700" fill="#2b8a3e" text-anchor="middle">LED xanh (qua 220Ω)</text>
+    <!-- 6 G0 --><rect x="284" y="330" width="16" height="10" fill="#ced4da"/><text x="312" y="340" font-size="11" fill="#5c9e8e">6</text><text x="336" y="341" font-size="15" font-weight="700" fill="#63e6be">G0</text>
+    <!-- 7 G4 --><rect x="284" y="377" width="16" height="10" fill="#ced4da"/><text x="312" y="387" font-size="11" fill="#5c9e8e">7</text><text x="336" y="388" font-size="15" font-weight="700" fill="#ffd43b">G4</text>
+    <line x1="266" y1="382" x2="284" y2="382" stroke="#7048e8" stroke-width="3.5"/>
+    <rect x="36" y="368" width="230" height="28" rx="6" fill="#f3f0ff" stroke="#7048e8" stroke-width="2"/>
+    <text x="151" y="387" font-size="14" font-weight="700" fill="#5f3dc4" text-anchor="middle">RC522 — RST</text>
+    <!-- 8 G16 --><rect x="284" y="424" width="16" height="10" fill="#ced4da"/><text x="312" y="434" font-size="11" fill="#5c9e8e">8</text><text x="336" y="435" font-size="15" font-weight="700" fill="#63e6be">G16</text>
+    <!-- 9 G17 --><rect x="284" y="471" width="16" height="10" fill="#ced4da"/><text x="312" y="481" font-size="11" fill="#5c9e8e">9</text><text x="336" y="482" font-size="15" font-weight="700" fill="#63e6be">G17</text>
+    <!-- 10 G5 --><rect x="284" y="518" width="16" height="10" fill="#ced4da"/><text x="312" y="528" font-size="11" fill="#5c9e8e">10</text><text x="336" y="529" font-size="15" font-weight="700" fill="#ffd43b">G5</text>
+    <line x1="266" y1="523" x2="284" y2="523" stroke="#2f9e44" stroke-width="3.5"/>
+    <rect x="36" y="509" width="230" height="28" rx="6" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+    <text x="151" y="528" font-size="14" font-weight="700" fill="#2b8a3e" text-anchor="middle">RC522 — SDA (SS)</text>
+    <!-- 11 G18 --><rect x="284" y="565" width="16" height="10" fill="#ced4da"/><text x="312" y="575" font-size="11" fill="#5c9e8e">11</text><text x="336" y="576" font-size="15" font-weight="700" fill="#ffd43b">G18</text>
+    <line x1="266" y1="570" x2="284" y2="570" stroke="#f59f00" stroke-width="3.5"/>
+    <rect x="36" y="556" width="230" height="28" rx="6" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+    <text x="151" y="575" font-size="14" font-weight="700" fill="#e67700" text-anchor="middle">RC522 — SCK</text>
+    <!-- 12 G19 --><rect x="284" y="612" width="16" height="10" fill="#ced4da"/><text x="312" y="622" font-size="11" fill="#5c9e8e">12</text><text x="336" y="623" font-size="15" font-weight="700" fill="#ffd43b">G19</text>
+    <line x1="266" y1="617" x2="284" y2="617" stroke="#fd7e14" stroke-width="3.5"/>
+    <rect x="36" y="603" width="230" height="28" rx="6" fill="#fff4e6" stroke="#fd7e14" stroke-width="2"/>
+    <text x="151" y="622" font-size="14" font-weight="700" fill="#e8590c" text-anchor="middle">RC522 — MISO</text>
+    <!-- 13 GND --><rect x="284" y="659" width="16" height="10" fill="#ced4da"/><text x="312" y="669" font-size="11" fill="#5c9e8e">13</text><text x="336" y="670" font-size="15" font-weight="700" fill="#ffd43b">GND</text>
+    <line x1="266" y1="664" x2="284" y2="664" stroke="#343a40" stroke-width="3.5"/>
+    <rect x="36" y="650" width="230" height="28" rx="6" fill="#e9ecef" stroke="#343a40" stroke-width="2"/>
+    <text x="151" y="669" font-size="14" font-weight="700" fill="#343a40" text-anchor="middle">GND → rail − (hàng âm)</text>
+    <!-- 14 G21 --><rect x="284" y="706" width="16" height="10" fill="#ced4da"/><text x="312" y="716" font-size="11" fill="#5c9e8e">14</text><text x="336" y="717" font-size="15" font-weight="700" fill="#ffd43b">G21</text>
+    <line x1="266" y1="711" x2="284" y2="711" stroke="#2f9e44" stroke-width="3.5"/>
+    <rect x="36" y="697" width="230" height="28" rx="6" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+    <text x="151" y="716" font-size="14" font-weight="700" fill="#2b8a3e" text-anchor="middle">LCD — SDA</text>
+    <!-- 15 RXD --><rect x="284" y="753" width="16" height="10" fill="#ced4da"/><text x="312" y="763" font-size="11" fill="#5c9e8e">15</text><text x="336" y="764" font-size="15" font-weight="700" fill="#63e6be">RXD</text>
+    <!-- 16 TXD --><rect x="284" y="800" width="16" height="10" fill="#ced4da"/><text x="312" y="810" font-size="11" fill="#5c9e8e">16</text><text x="336" y="811" font-size="15" font-weight="700" fill="#63e6be">TXD</text>
+    <!-- 17 G22 --><rect x="284" y="847" width="16" height="10" fill="#ced4da"/><text x="312" y="857" font-size="11" fill="#5c9e8e">17</text><text x="336" y="858" font-size="15" font-weight="700" fill="#ffd43b">G22</text>
+    <line x1="266" y1="852" x2="284" y2="852" stroke="#f59f00" stroke-width="3.5"/>
+    <rect x="36" y="838" width="230" height="28" rx="6" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+    <text x="151" y="857" font-size="14" font-weight="700" fill="#e67700" text-anchor="middle">LCD — SCL</text>
+    <!-- 18 G23 --><rect x="284" y="894" width="16" height="10" fill="#ced4da"/><text x="312" y="904" font-size="11" fill="#5c9e8e">18</text><text x="336" y="905" font-size="15" font-weight="700" fill="#ffd43b">G23</text>
+    <line x1="266" y1="899" x2="284" y2="899" stroke="#1971c2" stroke-width="3.5"/>
+    <rect x="36" y="885" width="230" height="28" rx="6" fill="#e7f5ff" stroke="#1971c2" stroke-width="2"/>
+    <text x="151" y="904" font-size="14" font-weight="700" fill="#1864ab" text-anchor="middle">RC522 — MOSI</text>
+    <!-- 19 GND --><rect x="284" y="941" width="16" height="10" fill="#ced4da"/><text x="312" y="951" font-size="11" fill="#5c9e8e">19</text><text x="336" y="952" font-size="15" font-weight="700" fill="#63e6be">GND</text>
+    <rect x="96" y="932" width="170" height="28" rx="6" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="181" y="951" font-size="13" fill="#868e96" text-anchor="middle">GND dự phòng</text>
+  </g>
+
+  <!-- ===== RIGHT PINS ===== -->
+  <g>
+    <!-- 1 5V --><rect x="600" y="95" width="16" height="10" fill="#ced4da"/><text x="588" y="105" font-size="11" fill="#5c9e8e" text-anchor="end">1</text><text x="562" y="106" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">5V</text>
+    <rect x="634" y="86" width="240" height="28" rx="6" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="754" y="105" font-size="13" fill="#868e96" text-anchor="middle">chỉ dùng nếu LCD quá mờ</text>
+    <!-- 2 CMD --><rect x="600" y="142" width="16" height="10" fill="#ced4da"/><text x="588" y="152" font-size="11" fill="#5c9e8e" text-anchor="end">2</text><text x="562" y="153" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">CMD</text>
+    <!-- 3 SD3 --><rect x="600" y="189" width="16" height="10" fill="#ced4da"/><text x="588" y="199" font-size="11" fill="#5c9e8e" text-anchor="end">3</text><text x="562" y="200" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">SD3</text>
+    <!-- 4 SD2 --><rect x="600" y="236" width="16" height="10" fill="#ced4da"/><text x="588" y="246" font-size="11" fill="#5c9e8e" text-anchor="end">4</text><text x="562" y="247" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">SD2</text>
+    <!-- 5 G13 --><rect x="600" y="283" width="16" height="10" fill="#ced4da"/><text x="588" y="293" font-size="11" fill="#5c9e8e" text-anchor="end">5</text><text x="562" y="294" font-size="15" font-weight="700" fill="#ffd43b" text-anchor="end">G13</text>
+    <line x1="616" y1="288" x2="634" y2="288" stroke="#2f9e44" stroke-width="3.5"/>
+    <rect x="634" y="274" width="240" height="28" rx="6" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+    <text x="754" y="293" font-size="14" font-weight="700" fill="#2b8a3e" text-anchor="middle">DHT22 — DATA (+ trở 4.7kΩ)</text>
+    <!-- 6 GND --><rect x="600" y="330" width="16" height="10" fill="#ced4da"/><text x="588" y="340" font-size="11" fill="#5c9e8e" text-anchor="end">6</text><text x="562" y="341" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">GND</text>
+    <rect x="634" y="321" width="170" height="28" rx="6" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="719" y="340" font-size="13" fill="#868e96" text-anchor="middle">GND dự phòng</text>
+    <!-- 7 G12 --><rect x="600" y="377" width="16" height="10" fill="#ced4da"/><text x="588" y="387" font-size="11" fill="#5c9e8e" text-anchor="end">7</text><text x="562" y="388" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G12</text>
+    <!-- 8 G14 --><rect x="600" y="424" width="16" height="10" fill="#ced4da"/><text x="588" y="434" font-size="11" fill="#5c9e8e" text-anchor="end">8</text><text x="562" y="435" font-size="15" font-weight="700" fill="#ffd43b" text-anchor="end">G14</text>
+    <line x1="616" y1="429" x2="634" y2="429" stroke="#e03131" stroke-width="3.5"/>
+    <rect x="634" y="415" width="240" height="28" rx="6" fill="#fff5f5" stroke="#e03131" stroke-width="2"/>
+    <text x="754" y="434" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">LED đỏ (qua 220Ω)</text>
+    <!-- 9 G27 --><rect x="600" y="471" width="16" height="10" fill="#ced4da"/><text x="588" y="481" font-size="11" fill="#5c9e8e" text-anchor="end">9</text><text x="562" y="482" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G27</text>
+    <!-- 10 G26 --><rect x="600" y="518" width="16" height="10" fill="#ced4da"/><text x="588" y="528" font-size="11" fill="#5c9e8e" text-anchor="end">10</text><text x="562" y="529" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G26</text>
+    <!-- 11 G25 --><rect x="600" y="565" width="16" height="10" fill="#ced4da"/><text x="588" y="575" font-size="11" fill="#5c9e8e" text-anchor="end">11</text><text x="562" y="576" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G25</text>
+    <!-- 12 G33 --><rect x="600" y="612" width="16" height="10" fill="#ced4da"/><text x="588" y="622" font-size="11" fill="#5c9e8e" text-anchor="end">12</text><text x="562" y="623" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G33</text>
+    <!-- 13 G32 --><rect x="600" y="659" width="16" height="10" fill="#ced4da"/><text x="588" y="669" font-size="11" fill="#5c9e8e" text-anchor="end">13</text><text x="562" y="670" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G32</text>
+    <!-- 14 G35 --><rect x="600" y="706" width="16" height="10" fill="#ced4da"/><text x="588" y="716" font-size="11" fill="#5c9e8e" text-anchor="end">14</text><text x="562" y="717" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G35</text>
+    <!-- 15 G34 --><rect x="600" y="753" width="16" height="10" fill="#ced4da"/><text x="588" y="763" font-size="11" fill="#5c9e8e" text-anchor="end">15</text><text x="562" y="764" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">G34</text>
+    <!-- 16 SN --><rect x="600" y="800" width="16" height="10" fill="#ced4da"/><text x="588" y="810" font-size="11" fill="#5c9e8e" text-anchor="end">16</text><text x="562" y="811" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">SN (VN)</text>
+    <!-- 17 SP --><rect x="600" y="847" width="16" height="10" fill="#ced4da"/><text x="588" y="857" font-size="11" fill="#5c9e8e" text-anchor="end">17</text><text x="562" y="858" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">SP (VP)</text>
+    <!-- 18 EN --><rect x="600" y="894" width="16" height="10" fill="#ced4da"/><text x="588" y="904" font-size="11" fill="#5c9e8e" text-anchor="end">18</text><text x="562" y="905" font-size="15" font-weight="700" fill="#63e6be" text-anchor="end">EN</text>
+    <!-- 19 3V3 --><rect x="600" y="941" width="16" height="10" fill="#ced4da"/><text x="588" y="951" font-size="11" fill="#5c9e8e" text-anchor="end">19</text><text x="562" y="952" font-size="15" font-weight="700" fill="#ffd43b" text-anchor="end">3V3</text>
+    <line x1="616" y1="946" x2="634" y2="946" stroke="#e03131" stroke-width="3.5"/>
+    <rect x="634" y="932" width="240" height="28" rx="6" fill="#ffe3e3" stroke="#e03131" stroke-width="2"/>
+    <text x="754" y="951" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="middle">3.3V → rail + (hàng dương)</text>
+  </g>
+
+  <text x="450" y="1035" font-size="14" fill="#868e96" text-anchor="middle">Chân 3V3 nằm ở GÓC DƯỚI BÊN PHẢI · chân 5V ở GÓC TRÊN BÊN PHẢI — đừng nhầm hai chân này!</text>
+</svg>
+</div>
+
+<div class="warn">
+<strong>Nhắc lại:</strong> board 38 chân này không cắm vừa 1 breadboard thường (xem mục "ĐỌC TRƯỚC" ở đầu trang). Dùng dây jumper <strong>cái–đực</strong>: đầu cái chụp vào đúng chân theo bản đồ trên, đầu đực cắm xuống breadboard.
+</div>
+
+<h2>Bảng đấu nối chi tiết</h2>
+<table>
+  <thead>
+    <tr><th>Chân trên module</th><th>Nối tới</th><th>Màu dây gợi ý</th></tr>
+  </thead>
+  <tbody>
+    <tr class="grp"><td colspan="3">RFID RC522 (giao tiếp SPI)</td></tr>
+    <tr><td>3.3V</td><td>Rail + (3.3V)</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>GND</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+    <tr><td>SDA (SS/CS)</td><td>ESP32 <code>G5</code> — hàng trái, chân 10</td><td><span class="sw" style="background:#2f9e44"></span>Xanh lá</td></tr>
+    <tr><td>SCK</td><td>ESP32 <code>G18</code> — hàng trái, chân 11</td><td><span class="sw" style="background:#f59f00"></span>Vàng</td></tr>
+    <tr><td>MOSI</td><td>ESP32 <code>G23</code> — hàng trái, chân 18</td><td><span class="sw" style="background:#1971c2"></span>Xanh dương</td></tr>
+    <tr><td>MISO</td><td>ESP32 <code>G19</code> — hàng trái, chân 12</td><td><span class="sw" style="background:#fd7e14"></span>Cam</td></tr>
+    <tr><td>RST</td><td>ESP32 <code>G4</code> — hàng trái, chân 7</td><td><span class="sw" style="background:#7048e8"></span>Tím</td></tr>
+    <tr><td>IRQ</td><td>Không nối</td><td>—</td></tr>
+
+    <tr class="grp"><td colspan="3">LCD1602 qua module I2C</td></tr>
+    <tr><td>VCC</td><td>Rail + (3.3V, hoặc 5V nếu chữ mờ)</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>GND</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+    <tr><td>SDA</td><td>ESP32 <code>G21</code> — hàng trái, chân 14</td><td><span class="sw" style="background:#2f9e44"></span>Xanh lá</td></tr>
+    <tr><td>SCL</td><td>ESP32 <code>G22</code> — hàng trái, chân 17</td><td><span class="sw" style="background:#f59f00"></span>Vàng</td></tr>
+
+    <tr class="grp"><td colspan="3">DHT22 (nhiệt độ / độ ẩm)</td></tr>
+    <tr><td>VCC</td><td>Rail + (3.3V)</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>GND</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+    <tr><td>DATA</td><td>ESP32 <code>G13</code> — hàng phải, chân 5 (+ trở 4.7kΩ lên VCC)</td><td><span class="sw" style="background:#2f9e44"></span>Xanh lá</td></tr>
+
+    <tr class="grp"><td colspan="3">Module còi 3 chân (VCC / I/O / GND)</td></tr>
+    <tr><td>VCC</td><td>Rail + (3.3V) — <strong>bắt buộc</strong>, thiếu dây này còi im lặng</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>I/O <small>(có module ghi S / SIG)</small></td><td>ESP32 <code>G15</code> — hàng trái, chân 4</td><td><span class="sw" style="background:#fd7e14"></span>Cam</td></tr>
+    <tr><td>GND</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+
+    <tr class="grp"><td colspan="3">LED xanh (báo điểm danh thành công)</td></tr>
+    <tr><td>Anode (chân dài) → điện trở 220Ω</td><td>ESP32 <code>G2</code> — hàng trái, chân 5</td><td><span class="sw" style="background:#2f9e44"></span>Xanh lá</td></tr>
+    <tr><td>Cathode (chân ngắn)</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+
+    <tr class="grp"><td colspan="3">LED đỏ (báo thẻ không hợp lệ)</td></tr>
+    <tr><td>Anode (chân dài) → điện trở 220Ω</td><td>ESP32 <code>G14</code> — hàng phải, chân 8</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>Cathode (chân ngắn)</td><td>Rail − (GND)</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+
+    <tr class="grp"><td colspan="3">Nguồn cho breadboard</td></tr>
+    <tr><td>ESP32 <code>3V3</code></td><td>Rail + của breadboard</td><td><span class="sw" style="background:#e03131"></span>Đỏ</td></tr>
+    <tr><td>ESP32 <code>GND</code></td><td>Rail − của breadboard</td><td><span class="sw" style="background:#343a40"></span>Đen</td></tr>
+  </tbody>
+</table>
+
+<h2>Cách lắp thực tế với dây jumper cái–đực</h2>
+
+<p><strong>Nguyên tắc:</strong> ESP32 nằm <em>cạnh</em> breadboard (không cắm lên). Mọi linh kiện khác cắm xuống breadboard. Mỗi chân ESP32 cần dùng sẽ có 1 dây cái–đực: <strong>đầu cái chụp vào chân ESP32</strong>, <strong>đầu đực cắm xuống hàng tương ứng trên breadboard</strong>. Tổng cộng cần <strong>13 dây cái–đực</strong>.</p>
+
+<p>Gợi ý chia vùng trên breadboard (bạn có 60 hàng, thừa sức):</p>
+
+<table>
+  <thead><tr><th>Hàng</th><th>Đặt gì</th><th>Dây cái–đực từ ESP32 cắm vào</th></tr></thead>
+  <tbody>
+    <tr><td>Rail + (đỏ)</td><td>—</td><td>1 dây từ chân <code>3V3</code> (phải, chân 19)</td></tr>
+    <tr><td>Rail − (xanh)</td><td>—</td><td>1 dây từ chân <code>GND</code> (trái, chân 13)</td></tr>
+    <tr><td>1 – 8</td><td>Cắm thẳng 8 chân của <strong>RC522</strong> xuống (cột e hoặc f)</td><td><code>G5, G18, G23, G19, G4</code> → đúng hàng của SDA, SCK, MOSI, MISO, RST</td></tr>
+    <tr><td>12 – 15</td><td>Cắm 4 chân của <strong>module LCD I2C</strong></td><td><code>G21</code> → hàng SDA, <code>G22</code> → hàng SCL</td></tr>
+    <tr><td>20 – 23</td><td><strong>DHT22</strong> + điện trở 4.7kΩ (nối hàng DATA ↔ hàng VCC)</td><td><code>G13</code> → hàng DATA</td></tr>
+    <tr><td>27 – 29</td><td><strong>Module còi 3 chân</strong> (VCC, I/O, GND)</td><td><code>G15</code> → hàng chân I/O. Hàng VCC → rail +, hàng GND → rail − (dây đực–đực)</td></tr>
+    <tr><td>34 – 36</td><td><strong>LED xanh</strong> + trở 220Ω</td><td><code>G2</code> → hàng đầu kia của điện trở</td></tr>
+    <tr><td>40 – 42</td><td><strong>LED đỏ</strong> + trở 220Ω</td><td><code>G14</code> → hàng đầu kia của điện trở</td></tr>
+  </tbody>
+</table>
+
+<p>Các chân VCC / GND của RC522, LCD, DHT22, module còi thì dùng <strong>dây đực–đực ngắn</strong> nối từ hàng của chúng sang rail + / rail − ngay trên breadboard.</p>
+
+<div class="warn">
+<strong>Nhớ:</strong> các lỗ cùng một hàng số (a–b–c–d–e) nối thông với nhau. Nên chân module cắm ở cột <code>e</code>, thì dây từ ESP32 cắm vào cột <code>a</code>, <code>b</code>, <code>c</code> hoặc <code>d</code> <em>cùng hàng số đó</em> là đã nối với nhau rồi.
+</div>
+
+<h2>Thứ tự lắp cho đỡ rối</h2>
+<ol>
+  <li>Nối <strong>3V3 → rail +</strong> và <strong>GND → rail −</strong> bằng 2 dây cái–đực. Nối thêm 2 dây bắc cầu rail trái ↔ rail phải (cả + và −).</li>
+  <li>Lắp <strong>LCD</strong> trước (4 dây) → cấp điện thử: LCD sáng đèn nền là nguồn OK.</li>
+  <li>Lắp <strong>RC522</strong> (7 dây) → chạy code, quẹt thẻ xem Serial Monitor có ra UID không.</li>
+  <li>Lắp <strong>2 LED + điện trở 220Ω</strong> → kiểm tra sáng đúng màu khi quẹt thẻ.</li>
+  <li>Lắp <strong>module còi</strong> (3 dây: VCC → rail +, I/O → <code>G15</code>, GND → rail −) → bấm "Thử LED &amp; còi" trên trang kiểm tra.</li>
+  <li>Lắp <strong>DHT22 + điện trở 4.7kΩ</strong> cuối cùng.</li>
+</ol>
+
+<div class="ok">
+<strong>Về DHT22:</strong> nếu cảm biến của bạn là <em>loại module đã hàn sẵn trên bo mạch nhỏ, chỉ có 3 chân</em> (thường ghi +, OUT, −) thì nó <strong>đã có sẵn điện trở pull-up</strong> — không cần gắn thêm trở 4.7kΩ. Chỉ loại DHT22 rời 4 chân (thân trắng, chân kim loại trần) mới phải gắn thêm.
+</div>
+
+<div class="ok">
+<strong>Về module còi:</strong> loại 3 chân có mạch transistor bên trong nên <strong>phải cấp VCC</strong>. Cắm xong mà còi <strong>kêu liên tục</strong> dù không quẹt thẻ thì đó là module <em>kích mức thấp</em> — không cần đổi dây, mở <code>kiem_tra_quet_the.html</code>, kết nối board rồi bấm nút <strong>"Còi: kích mức … bấm để đảo"</strong> (board tự nhớ, không cần nạp lại).
+</div>
+
+<div class="ok">
+<strong>Về breadboard dài:</strong> nhiều breadboard chia mỗi thanh rail +/− thành <strong>2 nửa không nối với nhau</strong> (vạch đỏ/xanh bị ngắt ở giữa). Nếu linh kiện ở nửa sau (còi, LED) không chạy trong khi RC522/LCD ở nửa đầu vẫn chạy, hãy cắm thêm dây nối 2 nửa rail.
+</div>
+
+<div class="ok">
+<strong>Về RC522:</strong> module thường được bán kèm 1 thanh chân cắm (header) <em>chưa hàn</em>. Phải hàn thanh chân này vào module thì mới cắm xuống breadboard được. Nếu chưa biết hàn, bạn có thể dùng dây cái–đực nối thẳng từ RC522 sang ESP32 — nhưng khi đó cần loại dây <strong>cái–cái</strong> vì cả 2 đầu đều là chân cắm.
+</div>
+
+<div class="ok">
+<strong>Mẹo:</strong> lắp từng module một rồi nạp code chạy thử ngay, đừng lắp hết một lượt. Nếu hỏng ở đâu bạn biết ngay module nào gây lỗi thay vì phải dò lại cả mạch.
+</div>
+
+<div class="warn">
+<strong>3 lỗi hay gặp nhất:</strong>
+<ul>
+  <li>Cắm RC522 vào 5V → module nóng và hỏng. Luôn kiểm tra lại trước khi cấp nguồn.</li>
+  <li>LED cắm ngược chiều → không sáng (chân dài là Anode, nối về phía GPIO qua điện trở).</li>
+  <li>Thiếu điện trở 4.7kΩ ở DHT22 → đọc ra <code>nan</code> hoặc giá trị nhảy lung tung.</li>
+</ul>
+</div>
+
+</div>
+</body>
+</html>

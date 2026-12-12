@@ -1,0 +1,2480 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quản lý điểm danh RFID — ESP32</title>
+<style>
+  :root {
+    /* Bo mau he thong: xanh duong / xanh than / trang */
+    --navy: #0b2545; --navy-2: #13315c; --navy-3: #1d3f72;
+    --bg: #f2f6fb; --surface: #fff; --line: #dfe7f1; --line2: #edf2f8;
+    --text: #0b2545; --muted: #5b6b82; --faint: #8f9bb0;
+    --brand: #1565d8; --brand-d: #0f50b0; --brand-l: #4c8ef0; --brand-soft: #e8f0fc;
+    --ok: #16a34a; --ok-soft: #ecfdf3; --bad: #dc2626; --bad-soft: #fef2f2; --warn: #d97706; --warn-soft: #fff7ed;
+    --radius: 14px; --shadow: 0 1px 2px rgba(11,37,69,.05), 0 2px 6px rgba(11,37,69,.06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px 56px; }
+
+  /* ---------- Thanh tren cung ---------- */
+  .top { position: sticky; top: 0; z-index: 20; background: var(--navy);
+         color: #fff; box-shadow: 0 2px 10px rgba(11,37,69,.25); }
+  .top-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px 0; }
+  .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: nowrap; min-height: 40px; }
+  .brand-row > div:nth-child(2) { min-width: 0; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand); box-shadow: 0 0 0 2px rgba(255,255,255,.15);
+          display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; flex: none; }
+  h1 { font-size: 17px; margin: 0; line-height: 1.2; }
+  .sub { color: #a9bbd6; margin: 0; font-size: 12.5px; }
+  .chips { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; margin-left: auto; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.08);
+          border: 1px solid rgba(255,255,255,.14); font-size: 12.5px; color: #dbe6f5; max-width: 420px; }
+  .chip .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip { min-width: 150px; cursor: default; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #7f93b3; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
+  .dot.err { background: var(--bad); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: inherit; cursor: pointer; }
+  .toggle input { width: auto; margin: 0; accent-color: var(--brand); }
+
+  .tabs { display: flex; gap: 2px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { border: none; background: none; border-radius: 0; padding: 10px 14px; font-weight: 600; color: #a9bbd6;
+                 border-bottom: 3px solid transparent; white-space: nowrap; }
+  .tabs button:hover { color: #fff; background: none; }
+  .tabs button.on { color: #fff; border-bottom-color: var(--brand-l); }
+  .tabs .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--bad);
+                 color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+  .tab[hidden] { display: none !important; }
+  .tab { padding-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tab > *, .grid2 > *, .env > *, .org > * { min-width: 0; }
+
+  /* ---------- The / khung ---------- */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+  .card.flush { padding: 0; overflow: hidden; }
+  .card-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .card.flush .card-h { padding: 14px 18px 0; }
+  .card-h h3, .envh { font-size: 15px; margin: 0; font-weight: 700; }
+  .card-h .spacer { flex: 1; }
+  .hint, .muted { color: var(--muted); font-size: 12.5px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
+  .spacer { flex: 1; }
+
+  /* the thong ke */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; box-shadow: var(--shadow);
+          position: relative; overflow: hidden; }
+  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--navy-3); }
+  .stat.blue::before { background: var(--brand); } .stat.green::before { background: var(--navy); } .stat.red::before { background: var(--bad); }
+  .stat .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .stat .value { font-size: 28px; font-weight: 800; line-height: 1.15; margin-top: 4px; letter-spacing: -.01em; }
+  .stat .hint { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  .stat.green .value { color: var(--navy); } .stat.red .value { color: var(--bad); } .stat.blue .value { color: var(--brand); }
+
+  /* ---------- Bang ---------- */
+  table { width: 100%; border-collapse: collapse; background: var(--surface); }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
+  th { background: #f4f7fc; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: #f7faff; }
+  td.mono, th.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  td.num, th.num { text-align: right; }
+  .empty { text-align: center; color: var(--faint); padding: 28px 14px; }
+  .tw { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tw > table { min-width: 100%; }
+  .card > .tw { margin: 0 -18px -16px; border-top: 1px solid var(--line); }
+  .card.flush > .tw { margin: 12px 0 0; }
+  table.flat th, table.flat td { padding: 8px 14px; }
+
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: #15803d; }
+  .pill.no { background: var(--bad-soft); color: #b91c1c; }
+  .pill.warn { background: var(--warn-soft); color: #c2410c; }
+  .pill.off { background: #eef2f8; color: var(--muted); }
+  .scope { font-size: 12px; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 10px; display: inline-block; font-weight: 600; }
+
+  /* ---------- Nut / o nhap ---------- */
+  button {
+    font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 9px;
+    border: 1px solid #cfd9e7; background: #fff; color: var(--navy); cursor: pointer; transition: background .12s, border-color .12s;
+  }
+  button:hover { background: var(--brand-soft); }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover { background: var(--brand-d); }
+  button.danger { color: var(--bad); border-color: #f5c2c2; }
+  button.danger:hover { background: var(--bad-soft); }
+  button.link { border: none; background: none; color: var(--brand); padding: 2px 6px; font-weight: 500; }
+  button.link:hover { text-decoration: underline; background: none; }
+  button[data-del-rec], button[data-del-stu], button[data-del-alert] { color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.sm { padding: 5px 10px; font-size: 12.5px; }
+  .top button { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); color: #fff; }
+  .top button:hover { background: rgba(255,255,255,.18); }
+  .top .tabs button { background: none; color: #a9bbd6; border-color: transparent; }
+  .top .tabs button:hover { background: none; color: #fff; }
+  .top .tabs button.on { color: #fff; border-bottom-color: var(--brand-l); }
+
+  input, select {
+    font: inherit; font-size: 13.5px; padding: 8px 11px; border-radius: 9px;
+    border: 1px solid #cfd9e7; background: #fff; color: var(--text);
+  }
+  input:focus, select:focus { outline: 3px solid rgba(37,99,235,.15); outline-offset: 0; border-color: #7aa2f7; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .row > div { flex: 1 1 200px; }
+  .row input, .row select { width: 100%; }
+
+  .note { background: var(--warn-soft); border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 14px; margin: 14px 0 0; font-size: 13px; color: #7c2d12; }
+  code { background: #f1f3f6; padding: 1px 6px; border-radius: 5px; font-size: 12px; }
+
+  details.cfg summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.cfg summary::-webkit-details-marker { display: none; }
+  details.cfg summary::after { content: "▾"; color: var(--faint); margin-left: auto; }
+  details.cfg[open] summary { margin-bottom: 12px; }
+
+  /* bo loc */
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .filters > div { flex: 1 1 180px; }
+  .filters select { width: 100%; }
+  .filters .flabel { flex: 0 0 auto; align-self: center; font-weight: 700; font-size: 13px; color: var(--muted); }
+  td select { padding: 4px 8px; font-size: 12.5px; max-width: 220px; }
+
+  /* lop dang diem danh */
+  .sess-card { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .sess-ico { width: 44px; height: 44px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-size: 22px; flex: none; }
+  .sess-main { flex: 1 1 260px; min-width: 0; }
+  .sess { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sess select { min-width: 240px; max-width: 100%; font-weight: 600; }
+  #sessionCard.active { border-color: #93b4f8; box-shadow: 0 0 0 4px rgba(37,99,235,.08); }
+
+  .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+  .toast { background: #fff; border: 1px solid #fecaca; border-left: 4px solid var(--bad); color: #7f1d1d; border-radius: 10px; padding: 10px 14px;
+           box-shadow: 0 10px 30px rgba(16,24,40,.14); font-size: 13.5px; cursor: pointer; animation: tin .2s ease-out; }
+  .toast strong { display: block; color: var(--bad); }
+  @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* khu / khoa / lop */
+  .org { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+  .org .card h3 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .org .card h3 .cnt { color: var(--faint); font-weight: 500; font-size: 12.5px; }
+  .org ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 240px; overflow: auto; }
+  .org li { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-bottom: 1px solid var(--line2); font-size: 13.5px; }
+  .org li .meta { color: var(--faint); font-size: 12px; }
+  .org li .grow { flex: 1; }
+  .org .add { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .org .add input, .org .add select { flex: 1 1 0; min-width: 0; }
+  .org .add button { flex: none; }
+
+  /* hop thoai xuat diem danh */
+  dialog.xdlg { border: none; border-radius: 14px; padding: 0; width: min(560px, calc(100vw - 24px)); box-shadow: 0 24px 60px rgba(16,24,40,.28); color: var(--text); }
+  dialog.xdlg::backdrop { background: rgba(11,37,69,.45); }
+  .xdlg form { padding: 18px 20px; display: grid; gap: 14px; }
+  .xdlg h3 { margin: 0; font-size: 16px; }
+  .xdlg .xgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .xdlg .xgrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .xdlg .xmode { display: grid; gap: 6px; }
+  .xdlg .xmode label { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+  .xdlg .xmode input { width: auto; margin: 3px 0 0; accent-color: var(--brand); }
+  .xdlg .xsum { background: var(--brand-soft); color: var(--navy-2); border-radius: 9px; padding: 8px 12px; font-size: 13px; }
+  .xdlg .xact { display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 640px) { .xdlg .xgrid { grid-template-columns: 1fr; } }
+
+  /* bieu do theo gio */
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
+  .chart .col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+  .chart .bar { width: 100%; background: var(--brand); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .chart .bar.zero { background: #e9edf3; }
+  .chart .cnt { font-size: 11px; color: var(--navy-2); font-weight: 700; height: 16px; }
+  .chart .hr { font-size: 10.5px; color: var(--faint); }
+
+  /* moi truong phong hoc */
+  .env { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; }
+  .envnow { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
+  .envnow .big { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+  .envnow .lbl { font-size: 12px; color: var(--muted); }
+  .envnow .mid { font-size: 24px; font-weight: 700; line-height: 1.1; }
+  .advice { font-size: 13px; color: var(--navy-2); margin: 8px 0 0; padding-left: 18px; }
+  .envbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .seg { display: inline-flex; background: #f1f3f6; border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { border: none; border-radius: 7px; padding: 5px 12px; background: none; color: var(--muted); }
+  .seg button.on { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+  .ctitle { font-size: 13.5px; font-weight: 700; }
+  .ctitle span { font-weight: 400; color: var(--faint); font-size: 12.5px; }
+  .echart { position: relative; height: 170px; }
+  .echart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .echart .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .tip { position: absolute; pointer-events: none; background: var(--navy); color: #fff; font-size: 12px; line-height: 1.4;
+         padding: 6px 9px; border-radius: 7px; white-space: nowrap; transform: translate(-50%, -100%); display: none; z-index: 2; }
+
+  .buzz { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .buzz-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; flex: none; }
+  .buzz input[type=range] { flex: 1 1 220px; min-width: 160px; padding: 0; border: none; accent-color: var(--brand); height: 28px; }
+  .buzz input[type=range]:focus { outline: none; }
+  .buzz-val { width: 48px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--navy); }
+  .guide { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--navy-2); }
+
+  /* ---------- Dien thoai ---------- */
+  @media (max-width: 640px) {
+    .wrap { padding: 0 12px 40px; }
+    /* thanh tren gon: 1 hang logo + 2 o trang thai + lam moi, 1 hang tab */
+    .top-in { padding: 8px 10px 0; }
+    .sub, h1, .toggle { display: none; }
+    .logo { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
+    .brand-row { gap: 8px; min-height: 0; }
+    .brand-row > div:nth-child(2) { display: none; }
+    .chips { margin-left: 0; flex: 1 1 auto; min-width: 0; gap: 6px; flex-wrap: nowrap; }
+    .chip { min-width: 0; flex: 1 1 0; padding: 5px 9px; font-size: 12px; }
+    .hide-sm { display: none; }
+    .chips button.sm { padding: 5px 9px; font-size: 12px; flex: none; }
+    .tabs { margin-top: 6px; justify-content: space-between; }
+    .tabs button { padding: 9px 6px; font-size: 13px; }
+    .tabs .badge { margin-left: 3px; min-width: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; }
+    .tab { padding-top: 12px; gap: 12px; }
+    .card { padding: 12px 14px; }
+    .card > .tw { margin: 0 -14px -12px; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { padding: 10px 12px; }
+    .stat .value { font-size: 22px; }
+    .stat .hint { font-size: 11px; }
+    .row > div { flex-basis: 140px; }
+    .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; padding: 10px; align-items: end; }
+    .filters .flabel { display: none; }
+    .filters label.f { font-size: 11px; margin-bottom: 3px; }
+    .filters select { padding: 6px 6px; font-size: 12.5px; }
+    .filters button { padding: 6px 8px; font-size: 12px; }
+    .chip .status { min-width: 0; }
+    .sess-card { gap: 10px; }
+    .sess-ico { display: none; }
+    th, td { padding: 8px 10px; white-space: nowrap; }
+    td select { max-width: 160px; }
+    .sess select { min-width: 0; width: 100%; }
+    .envnow .big { font-size: 32px; }
+    .envnow .mid { font-size: 20px; }
+    #envSummary { flex-basis: 100%; font-size: 12px; }
+    .echart { height: 150px; }
+    .chart { gap: 2px; }
+    .chart .cnt { font-size: 9px; }
+    .chart .hr { font-size: 9px; }
+    .chart .col:nth-child(even) .hr { visibility: hidden; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand-row">
+      <div class="logo">ĐD</div>
+      <div>
+        <h1>Điểm danh RFID</h1>
+        <p class="sub">Dữ liệu trực tiếp từ Firebase · ESP32 + RC522</p>
+      </div>
+      <div class="chips">
+        <span class="chip"><span class="dot" id="dot"></span><span class="hide-sm">Firebase ·</span><span class="status" id="status">Đang kết nối…</span></span>
+        <span class="chip"><span class="dot" id="espDot"></span><span class="status" id="espStatus">ESP32: chưa rõ</span></span>
+        <label class="toggle"><input type="checkbox" id="autoChk" checked> Tự cập nhật</label>
+        <button class="sm" id="refreshBtn">Làm mới</button>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="overview" class="on">Tổng quan<span class="badge" id="wrongBadge" hidden></span></button>
+      <button data-tab="students">Sinh viên</button>
+      <button data-tab="history">Lịch sử</button>
+      <button data-tab="env">Môi trường</button>
+      <button data-tab="settings">Cài đặt</button>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+
+<div class="card filters" id="filterBar" style="margin-top:18px">
+  <span class="flabel">Lọc</span>
+  <div>
+    <label class="f" for="fArea">Khu</label>
+    <select id="fArea"></select>
+  </div>
+  <div>
+    <label class="f" for="fFac">Khoa</label>
+    <select id="fFac"></select>
+  </div>
+  <div>
+    <label class="f" for="fClass">Lớp</label>
+    <select id="fClass"></select>
+  </div>
+  <div style="flex:0 0 auto">
+    <button id="fResetBtn">Bỏ lọc</button>
+  </div>
+</div>
+
+<!-- ================= TONG QUAN ================= -->
+<section class="tab" data-tab="overview">
+  <div class="card sess-card" id="sessionCard">
+    <div class="sess-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
+    <div class="sess-main">
+      <label class="f" for="sessClass">Lớp đang điểm danh</label>
+      <div class="sess">
+        <select id="sessClass"></select>
+        <span id="sessMsg" class="hint"></span>
+      </div>
+    </div>
+    <div class="hint" style="flex:1 1 300px">
+      Chọn 1 lớp: SV lớp khác (hoặc chưa xếp lớp) quẹt thẻ sẽ <strong>không được tính</strong>,
+      board báo <code>SAI LOP!</code> và trang này hiện thông báo.
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-h"><h3>Thống kê theo lớp</h3><span class="scope" id="classStatScope"></span></div>
+      <div class="tw"><table>
+        <thead>
+          <tr>
+            <th>Lớp</th><th>Khoa</th><th>Khu</th>
+            <th class="num">Sĩ số</th><th class="num">Có mặt</th><th class="num">Vắng</th><th class="num">Tỉ lệ</th>
+          </tr>
+        </thead>
+        <tbody id="classStatBody"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Lượt điểm danh theo giờ</h3></div>
+      <div class="chart" id="chart"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h">
+      <h3>Quét sai lớp gần đây</h3>
+      <span class="spacer"></span>
+      <button class="danger sm" id="wrongClearBtn">Xoá tất cả</button>
+    </div>
+    <div class="tw"><table class="flat">
+      <thead><tr><th style="width:170px">Thời gian</th><th>Sinh viên</th><th>Lớp của SV</th><th>Đang điểm danh lớp</th><th style="width:60px"></th></tr></thead>
+      <tbody id="wrongBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= SINH VIEN ================= -->
+<section class="tab" data-tab="students" hidden>
+  <div class="card">
+    <div class="card-h"><h3>Thêm sinh viên</h3></div>
+    <div class="row">
+      <div style="flex:2 1 220px">
+        <label class="f" for="newName">Họ tên</label>
+        <input id="newName" placeholder="VD: Nguyễn Văn A">
+      </div>
+      <div style="flex:2 1 220px">
+        <label class="f" for="newClass">Lớp</label>
+        <select id="newClass"></select>
+      </div>
+      <div style="flex:0 0 auto;display:flex;gap:8px">
+        <button id="addStuBtn" class="primary" title="ESP32 vào chế độ đăng ký, quẹt thẻ để thêm">+ Thêm (quẹt thẻ)</button>
+        <button id="addManualBtn" title="Nhập UID thẻ bằng tay">Nhập UID tay</button>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:8px">ESP32 tự tải danh sách về, không cần nạp lại code. Bấm vào tên để sửa, đổi lớp ngay trong bảng.</div>
+    <div id="enrollBox" style="display:none;margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--brand-soft);border:1px solid #bcd0fb;gap:12px;align-items:center;flex-wrap:wrap">
+      <span id="enrollMsg" style="flex:1 1 auto"></span>
+      <button id="enrollCancelBtn" class="sm">Huỷ</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Danh sách sinh viên</h3><span class="scope" id="rosterScope"></span></div>
+    <div class="tw"><table>
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th>Họ tên</th>
+          <th>Lớp · Khoa · Khu</th>
+          <th class="mono">UID thẻ</th>
+          <th style="width:110px">Trạng thái</th>
+          <th style="width:130px">Giờ điểm danh</th>
+          <th style="width:70px"></th>
+        </tr>
+      </thead>
+      <tbody id="stuBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= LICH SU ================= -->
+<section class="tab" data-tab="history" hidden>
+  <div class="card">
+    <div class="row">
+      <div style="flex:0 0 180px">
+        <label class="f" for="dateIn">Ngày</label>
+        <input type="date" id="dateIn">
+      </div>
+      <div style="flex:0 0 auto">
+        <button id="allDatesBtn">Tất cả ngày</button>
+      </div>
+      <div style="flex:1 1 220px">
+        <label class="f" for="searchIn">Tìm theo tên hoặc UID</label>
+        <input id="searchIn" placeholder="Nhập để tìm…">
+      </div>
+      <div style="flex:0 0 auto;display:flex;gap:8px">
+        <button id="csvBtn">Xuất điểm danh…</button>
+        <button class="danger" id="clearBtn">Xoá toàn bộ</button>
+      </div>
+    </div>
+    <div class="tw" style="margin-top:14px"><table>
+      <thead>
+        <tr>
+          <th style="width:48px">#</th>
+          <th style="width:170px">Thời gian</th>
+          <th>Họ tên</th>
+          <th>Lớp</th>
+          <th class="mono">UID</th>
+          <th style="width:100px" class="num">Nhiệt độ</th>
+          <th style="width:90px" class="num">Độ ẩm</th>
+          <th style="width:60px"></th>
+        </tr>
+      </thead>
+      <tbody id="logBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<dialog class="xdlg" id="exportDlg">
+  <form method="dialog" id="exportForm">
+    <h3>Xuất điểm danh (CSV)</h3>
+    <div class="xgrid">
+      <div>
+        <label class="f" for="xArea">Khu</label>
+        <select id="xArea"></select>
+      </div>
+      <div>
+        <label class="f" for="xFac">Khoa</label>
+        <select id="xFac"></select>
+      </div>
+      <div>
+        <label class="f" for="xClass">Lớp</label>
+        <select id="xClass"></select>
+      </div>
+    </div>
+    <div class="xgrid2">
+      <div>
+        <label class="f" for="xFrom">Từ ngày</label>
+        <input type="date" id="xFrom">
+      </div>
+      <div>
+        <label class="f" for="xTo">Đến ngày</label>
+        <input type="date" id="xTo">
+      </div>
+    </div>
+    <div class="xmode">
+      <label><input type="radio" name="xMode" value="sheet" checked>
+        <span><strong>Bảng điểm danh</strong> — mỗi sinh viên 1 dòng, mỗi ngày 1 cột (giờ quét đầu tiên hoặc “Vắng”), kèm tổng số buổi có mặt.</span></label>
+      <label><input type="radio" name="xMode" value="log">
+        <span><strong>Lịch sử quét</strong> — từng lượt quét thẻ, kèm nhiệt độ / độ ẩm.</span></label>
+    </div>
+    <div class="xsum" id="xSummary"></div>
+    <div class="xact">
+      <button type="button" id="xCancel">Huỷ</button>
+      <button type="button" class="primary" id="xGo">Tải CSV</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ================= MOI TRUONG ================= -->
+<section class="tab" data-tab="env" hidden>
+  <div class="env">
+    <div class="card" id="envNow"></div>
+    <div class="card">
+      <h3 class="envh" style="margin-bottom:10px">Ngưỡng cảnh báo</h3>
+      <div class="row">
+        <div><label class="f" for="tMinIn">Nhiệt độ thấp nhất (°C)</label><input type="number" step="0.5" id="tMinIn"></div>
+        <div><label class="f" for="tMaxIn">Nhiệt độ cao nhất (°C)</label><input type="number" step="0.5" id="tMaxIn"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label class="f" for="hMinIn">Độ ẩm thấp nhất (%)</label><input type="number" step="1" id="hMinIn"></div>
+        <div><label class="f" for="hMaxIn">Độ ẩm cao nhất (%)</label><input type="number" step="1" id="hMaxIn"></div>
+      </div>
+      <label class="toggle" style="margin-top:12px;font-size:13.5px">
+        <input type="checkbox" id="alarmIn"> Bật còi + LED đỏ trên board khi vượt ngưỡng
+      </label>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+        <button class="primary" id="envSaveBtn">Lưu ngưỡng</button>
+        <button id="envDefaultBtn">Mặc định (QCVN 26:2016)</button>
+        <span id="envSaveMsg" class="hint"></span>
+      </div>
+      <div class="hint" style="margin-top:8px">ESP32 tự tải ngưỡng mới trong vòng 10 giây.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="envbar">
+      <div class="seg" id="envRange">
+        <button data-range="24">24 giờ</button><button data-range="168">7 ngày</button>
+      </div>
+      <span class="spacer"></span>
+      <span id="envSummary" class="hint"></span>
+    </div>
+    <div class="ctitle">Nhiệt độ (°C) <span>· vùng xanh = trong ngưỡng</span></div>
+    <div class="echart" id="tChart"></div>
+    <div class="ctitle" style="margin-top:14px">Độ ẩm (%) <span>· vùng xanh = trong ngưỡng</span></div>
+    <div class="echart" id="hChart"></div>
+    <div class="hint" style="margin-top:6px">1 điểm mỗi 5 phút, giữ 7 ngày gần nhất.</div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Cảnh báo môi trường gần đây</h3></div>
+    <div class="tw"><table class="flat">
+      <thead><tr><th style="width:170px">Thời gian</th><th>Sự kiện</th><th class="num" style="width:100px">Nhiệt độ</th><th class="num" style="width:90px">Độ ẩm</th></tr></thead>
+      <tbody id="alertBody"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= CAI DAT ================= -->
+<section class="tab" data-tab="settings" hidden>
+  <div class="card" id="buzzCard">
+    <div class="card-h"><h3>Còi trên board</h3><span class="spacer"></span><span id="buzzMsg" class="hint"></span></div>
+    <div class="buzz">
+      <span class="buzz-ico" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      </span>
+      <input type="range" id="buzzVol" min="0" max="100" step="5" value="100" aria-label="Âm lượng còi">
+      <span class="buzz-val" id="buzzVal">100%</span>
+      <button class="primary" id="buzzSaveBtn">Lưu</button>
+      <button id="buzzTestBtn">Thử còi</button>
+    </div>
+    <div class="hint" style="margin-top:8px">0% = tắt tiếng. Board áp dụng trong ~3 giây, lưu vào bộ nhớ trong. Bấm “Thử còi” để nghe mức đang lưu.</div>
+  </div>
+
+  <div class="card" id="tgCard">
+    <div class="card-h"><h3>Thông báo Telegram</h3><span class="spacer"></span><span id="tgState" class="hint"></span></div>
+    <label class="toggle" style="font-size:13.5px">
+      <input type="checkbox" id="tgOn"> Bật gửi thông báo về Telegram
+    </label>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:2 1 320px">
+        <label class="f" for="tgToken">Bot token</label>
+        <input id="tgToken" type="password" autocomplete="off" placeholder="Để trống = dùng token trong firmware (secrets.h)">
+      </div>
+      <div>
+        <label class="f" for="tgChat">Chat ID nhận tin</label>
+        <input id="tgChat" autocomplete="off" placeholder="VD: 123456789 hoặc -100… (nhóm)">
+      </div>
+      <div style="flex:0 0 auto">
+        <button id="tgFindBtn" title="Đọc tin nhắn gần nhất gửi tới bot để lấy chat ID">Lấy chat ID</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:13.5px">
+      <label class="toggle"><input type="checkbox" data-tg-ev="attend"> Điểm danh thành công</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="dup"> Quét lại khi đã điểm danh</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="wrongClass"> Quét sai lớp</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="invalid"> Thẻ lạ</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="env"> Cảnh báo nhiệt độ / độ ẩm</label>
+      <label class="toggle"><input type="checkbox" data-tg-ev="device"> Board khởi động / có mạng lại</label>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+      <button class="primary" id="tgSaveBtn">Lưu</button>
+      <button id="tgTestBtn">Gửi thử từ ESP32</button>
+      <span id="tgMsg" class="hint"></span>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      Board tải cấu hình trong ~10 giây. Trên Telegram, nhắn cho bot: <code>/status</code> trạng thái máy,
+      <code>/homnay</code> danh sách đã điểm danh, <code>/vang</code> chưa điểm danh, <code>/moitruong</code> nhiệt độ – độ ẩm,
+      <code>/id</code> xem chat ID. Bot chỉ trả lời đúng chat ID đã lưu.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Khu · Khoa · Lớp</h3></div>
+    <div class="org">
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Khu <span class="hint" id="areaCnt"></span></h3>
+        <div class="add">
+          <input id="areaName" placeholder="Tên khu, VD: Khu A">
+          <button class="primary" id="areaAddBtn">Thêm</button>
+        </div>
+        <ul id="areaList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
+      </div>
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Khoa <span class="hint" id="facCnt"></span></h3>
+        <div class="add">
+          <input id="facName" placeholder="Tên khoa, VD: CNTT">
+          <select id="facArea"></select>
+          <button class="primary" id="facAddBtn">Thêm</button>
+        </div>
+        <ul id="facList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
+      </div>
+      <div>
+        <h3 style="font-size:14px;margin:0 0 8px">Lớp <span class="hint" id="classCnt"></span></h3>
+        <div class="add">
+          <input id="className" placeholder="Tên lớp, VD: DHTH17A">
+          <select id="classFac"></select>
+          <button class="primary" id="classAddBtn">Thêm</button>
+        </div>
+        <ul id="classList" style="list-style:none;margin:10px 0 0;padding:0;max-height:240px;overflow:auto"></ul>
+      </div>
+    </div>
+  </div>
+
+  <details class="cfg card" id="cfgBox">
+    <summary>Kết nối Firebase</summary>
+    <div class="row">
+      <div style="flex:2 1 380px">
+        <label class="f" for="hostIn">Host (không có https:// và không có / ở cuối)</label>
+        <input id="hostIn" placeholder="xxx-default-rtdb.asia-southeast1.firebasedatabase.app">
+      </div>
+      <div>
+        <label class="f" for="authIn">Database secret (auth)</label>
+        <input id="authIn" type="password" placeholder="Để trống nếu rule là test mode">
+      </div>
+      <div style="flex:0 0 auto">
+        <button class="primary" id="saveCfgBtn">Lưu &amp; kết nối</button>
+      </div>
+    </div>
+    <div class="note">
+      Chỉ lưu trong trình duyệt này (localStorage). Secret nằm trong trang web nên <strong>chỉ dùng cho đồ án/demo</strong>.
+    </div>
+  </details>
+
+  <div class="card">
+    <div class="card-h"><h3>Hướng dẫn nhanh</h3></div>
+    <ol class="guide">
+      <li><strong>Nối WiFi cho board:</strong> giữ nút <strong>BOOT</strong> ~3 giây → board phát WiFi <code>DiemDanh-Setup</code> (mật khẩu <code>12345678</code>), nối điện thoại vào, chọn WiFi và nhập mật khẩu.</li>
+      <li><strong>Tạo Khu → Khoa → Lớp</strong> ở mục phía trên.</li>
+      <li><strong>Thêm sinh viên</strong> (tab Sinh viên): nhập tên, chọn lớp, bấm <strong>+ Thêm (quẹt thẻ)</strong> rồi quẹt thẻ. Hoặc bấm nhanh nút <strong>BOOT</strong> trên board — thẻ có tên tạm <em>SV n</em>, sửa lại trong bảng.</li>
+      <li><strong>Điểm danh theo lớp:</strong> chọn ở ô “Lớp đang điểm danh” (tab Tổng quan). Board áp dụng trong ~3 giây.</li>
+      <li><strong>Lọc theo khu / khoa / lớp</strong> bằng thanh Lọc — thống kê, danh sách và lịch sử đều lọc theo.</li>
+      <li><strong>Xuất điểm danh</strong> (tab Lịch sử → <em>Xuất điểm danh…</em>): chọn khu / khoa / lớp và khoảng ngày, tải <em>Bảng điểm danh</em> (có mặt / vắng theo ngày) hoặc <em>Lịch sử quét</em> dạng CSV.</li>
+      <li>Bản ghi hiện ra gần như ngay khi quẹt thẻ. Mọi thay đổi <strong>không cần nạp lại code</strong>.</li>
+    </ol>
+  </div>
+</section>
+
+<div class="toasts" id="toasts"></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+"use strict";
+
+// ---------- Cau hinh ----------
+var DEFAULT_HOST = (window.FB_CONFIG && window.FB_CONFIG.host) || "";   // tu config.js
+var DEFAULT_AUTH = (window.FB_CONFIG && window.FB_CONFIG.auth) || "";
+
+var LS_CFG = "rfid_dash_cfg_iot-app-2eba0";   // doi ten key -> bo cau hinh cu da luu trong trinh duyet
+
+function loadJSON(key, fallback) {
+  try {
+    var raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+function saveJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+
+// Chuan hoa host nguoi dung nhap:
+//  - bo https:// va moi thu sau dau "/"
+//  - "<id>.firebaseapp.com" / "<id>.web.app" la ten mien HOSTING, khong phai database
+//    -> doi sang "<id>-default-rtdb.firebaseio.com"; neu database o vung khac,
+//       Firebase tra ve "correctUrl" va fetchData() tu chuyen sang dia chi dung.
+function normalizeHost(h) {
+  h = String(h || "").trim().replace(/^https?:\/\//i, "").replace(/[\/?#].*$/, "").toLowerCase();
+  var m = h.match(/^([a-z0-9-]+)\.(firebaseapp\.com|web\.app)$/);
+  if (m) h = m[1] + "-default-rtdb.firebaseio.com";
+  return h;
+}
+
+var cfg = loadJSON(LS_CFG, { host: DEFAULT_HOST, auth: DEFAULT_AUTH });
+// Cau hinh cu (database da bo) con luu trong trinh duyet -> dung cau hinh moi
+if (!cfg.host || /app-iot-nhom6/.test(cfg.host)) cfg = { host: DEFAULT_HOST, auth: DEFAULT_AUTH };
+cfg.host = normalizeHost(cfg.host);
+
+// Danh sach sinh vien nam tren Firebase (node "students"), dung chung voi ESP32:
+//   students/<UID khong dau cach> = "Ho ten"
+var roster = [];
+
+// Phan cap Khu -> Khoa -> Lop (node "org" tren Firebase) va lop cua tung SV
+//   org/areas/<id>     = "Ten khu"
+//   org/faculties/<id> = {name, area}
+//   org/classes/<id>   = {name, faculty}
+//   studentClass/<UID> = <id lop>
+// ESP32 khong doc cac node nay -> them phan loai khong can nap lai code.
+var org = { areas: {}, faculties: {}, classes: {} };
+var stuClass = {};
+var fArea = "", fFac = "", fClass = "";   // "" = tat ca; fClass "__none" = chua xep lop
+
+// ---------- Trang thai ----------
+var records = [];          // [{key, uid, name, temperature, humidity, timestamp}]
+var device = null;         // {lastSeen, ip, ssid, rssi, temperature, humidity, pending}
+var filterDate = todayISO();
+var searchText = "";
+var timer = null;
+var buzzer = null;         // {volume, testAt} cau hinh coi tren board
+var buzzDirty = false;     // dang keo thanh am luong ma chua luu -> khong ghi de
+var tg = null;             // {enabled, token, chatId, events{...}, testAt} cau hinh Telegram
+var tgStatus = null;       // {ok, code, err, at, fwToken, fwChat} ESP32 ghi sau moi lan gui
+var tgDirty = false;       // dang sua o cau hinh Telegram ma chua luu
+var session = null;        // {classId, className} lop dang diem danh, null = khong gioi han
+var classAlertList = [];   // [{key, uid, name, cls, session, ts}] moi nhat truoc
+var seenAlerts = null;     // key canh bao da thay (null = lan tai dau, khong bao)
+
+var $ = function (id) { return document.getElementById(id); };
+
+function todayISO() {
+  var d = new Date();
+  var m = String(d.getMonth() + 1).padStart(2, "0");
+  var day = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + m + "-" + day;
+}
+function isoOf(ts) {
+  var d = new Date(ts);
+  var m = String(d.getMonth() + 1).padStart(2, "0");
+  var day = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + m + "-" + day;
+}
+function fmtDateTime(ts) {
+  if (!ts) return "—";
+  return new Date(ts).toLocaleString("vi-VN", { hour12: false });
+}
+function fmtTime(ts) {
+  if (!ts) return "—";
+  return new Date(ts).toLocaleTimeString("vi-VN", { hour12: false });
+}
+function normUID(u) {
+  return String(u || "").replace(/\s+/g, "").toUpperCase();
+}
+// "A32B1C4D" -> "A3 2B 1C 4D"
+function fmtUID(key) {
+  return String(key || "").replace(/(.{2})(?=.)/g, "$1 ");
+}
+// Ten do ESP32 tu dat luc dang ky the ("SV 4"), cho den khi nguoi dung sua lai
+function isAutoName(name) {
+  return /^SV\s*\d+$/i.test(String(name || "").trim());
+}
+// Ten hien thi cho 1 UID: uu tien ten dang co trong danh sach sinh vien
+function nameOf(uid, fallback) {
+  var key = normUID(uid);
+  for (var i = 0; i < roster.length; i++) {
+    if (normUID(roster[i].uid) === key) return roster[i].name;
+  }
+  return fallback;
+}
+function num(v, suffix) {
+  if (v === null || v === undefined || v === "" || isNaN(v)) return "—";
+  return Number(v).toFixed(1) + (suffix || "");
+}
+
+// ---------- Firebase REST ----------
+function dbURL(path, params) {
+  var url = "https://" + cfg.host + path;
+  var qs = [];
+  if (cfg.auth) qs.push("auth=" + encodeURIComponent(cfg.auth));
+  if (params) qs.push(params);
+  return qs.length ? url + "?" + qs.join("&") : url;
+}
+
+// Chi ghi lai DOM khi noi dung thuc su doi -> lan tu cap nhat khong lam trang
+// nhay / mat vi tri cuon / dong dropdown dang mo.
+function setHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+
+// Chu ngan + chi ghi khi doi -> o trang thai khong co gian, thanh tren khong nhay.
+// Chi tiet day du de trong tooltip (re chuot).
+function setStatus(kind, text, detail) {
+  var dot = $("dot");
+  var cls = "dot" + (kind === "ok" ? " on" : kind === "err" ? " err" : "");
+  if (dot.className !== cls) dot.className = cls;
+  var el = $("status");
+  if (el.textContent !== text) el.textContent = text;
+  el.parentNode.title = detail || text;
+}
+
+// Gop cac lan goi lien tiep (stream + nut bam + hen gio) thanh 1 lan tai
+var fetching = null, fetchAgain = false;
+function fetchData() {
+  if (fetching) { fetchAgain = true; return fetching; }
+  fetching = fetchDataNow().then(function () {
+    fetching = null;
+    if (fetchAgain) { fetchAgain = false; return fetchData(); }
+  }, function () { fetching = null; });
+  return fetching;
+}
+
+function fetchDataNow() {
+  if (!cfg.host) {
+    setStatus("err", "Chưa cấu hình host Firebase — mở phần Cấu hình kết nối ở trên.");
+    $("cfgBox").open = true;
+    showTab("settings");
+    return Promise.resolve();
+  }
+  if (!records.length && !device) setStatus("", "Đang tải dữ liệu…");   // chi lan dau
+  // Tai tung node can dung (khong tai ca "/.json"): node envLog / envAlerts (lich su
+  // moi truong) lon dan theo thoi gian, chi tai rieng moi 60s trong fetchEnv().
+  var NODES = ["device", "org", "studentClass", "students", "attendance", "envConfig", "session", "classAlerts", "buzzer",
+               "telegram", "telegramStatus"];
+  return Promise.all(NODES.map(function (n) {
+    return getNode("/" + n, n === "classAlerts" ? 'orderBy=%22%24key%22&limitToLast=30' : undefined);
+  }))
+    .catch(function (err) {
+      // Database nam o vung khac -> Firebase chi ra dia chi dung, tu chuyen sang
+      var fixed = err.correctUrl ? normalizeHost(err.correctUrl) : "";
+      if (fixed && fixed !== cfg.host && !fetchData._redirected) {
+        fetchData._redirected = true;
+        cfg.host = fixed;
+        $("hostIn").value = fixed;
+        saveJSON(LS_CFG, cfg);
+        return fetchDataNow().then(function () { fetchData._redirected = false; fetchEnv(); startStreams(); return "__done"; });
+      }
+      throw err;
+    })
+    .then(function (vals) {
+      if (vals === "__done") return;          // da tai lai voi host dung o tren
+      var root = {};
+      NODES.forEach(function (n, i) { root[n] = vals[i]; });
+      device = root.device || null;
+      if (root.envConfig && typeof root.envConfig === "object") envCfg = Object.assign({}, ENV_DEFAULT, root.envConfig);
+      var o = root.org || {};
+      org = { areas: o.areas || {}, faculties: o.faculties || {}, classes: o.classes || {} };
+      stuClass = root.studentClass || {};
+      session = (root.session && root.session.classId) ? root.session : null;
+      buzzer = root.buzzer || null;
+      tg = root.telegram || null;
+      tgStatus = root.telegramStatus || null;
+      readClassAlerts(root.classAlerts);
+
+      roster = [];
+      if (root.students && typeof root.students === "object") {
+        Object.keys(root.students).forEach(function (uid) {
+          roster.push({ uid: uid, name: String(root.students[uid]) });
+        });
+        roster.sort(function (a, b) { return a.name.localeCompare(b.name, "vi"); });
+      }
+
+      var data = root.attendance;
+      records = [];
+      if (data && typeof data === "object") {
+        Object.keys(data).forEach(function (key) {
+          var r = data[key] || {};
+          records.push({
+            key: key,
+            uid: r.uid || "",
+            name: r.name || "(không rõ)",
+            temperature: r.temperature,
+            humidity: r.humidity,
+            timestamp: r.timestamp || 0
+          });
+        });
+      }
+      records.sort(function (a, b) { return b.timestamp - a.timestamp; });
+      setStatus("ok", fmtTime(Date.now()),
+                "Đã kết nối Firebase — " + records.length + " bản ghi · cập nhật lúc " + fmtTime(Date.now()));
+      render();
+    })
+    .catch(function (err) {
+      setStatus("err", "Không tải được dữ liệu: " + err.message + " (kiểm tra host / secret / mạng)");
+      device = null;
+      renderDevice();
+      renderEnv();
+    });
+}
+
+// GET 1 node; loi thi nem Error kem correctUrl (neu Firebase bao sai vung)
+function getNode(path, params) {
+  return fetch(dbURL(path + ".json", params)).then(function (res) {
+    if (res.ok) return res.json();
+    return res.json().catch(function () { return null; }).then(function (body) {
+      var err;
+      if (res.status === 401) err = new Error("HTTP 401 — sai Database secret (auth)");
+      else if (res.status === 404) err = new Error("HTTP 404 — sai host. Host phải có dạng <tên-project>-default-rtdb.<vùng>.firebasedatabase.app");
+      else err = new Error("HTTP " + res.status + (body && body.error ? " — " + body.error : ""));
+      err.correctUrl = body && body.correctUrl;
+      throw err;
+    });
+  });
+}
+
+function deleteRecord(key) {
+  return fetch(dbURL("/attendance/" + encodeURIComponent(key) + ".json"), { method: "DELETE" })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return fetchData();
+    })
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); });
+}
+
+function saveStudent(uid, name) {
+  return fetch(dbURL("/students/" + encodeURIComponent(uid) + ".json"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(name)
+  })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return fetchData();
+    })
+    .catch(function (err) { alert("Lưu thất bại: " + err.message); });
+}
+
+// Ghi / xoa 1 node, khong tai lai
+function dbPut(path, value) {
+  return fetch(dbURL(path + ".json"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(value)
+  }).then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); });
+}
+function dbDelete(path) {
+  return fetch(dbURL(path + ".json"), { method: "DELETE" })
+    .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); });
+}
+function newId(prefix) {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+}
+
+function setStudentClass(uid, classId) {
+  var p = "/studentClass/" + encodeURIComponent(normUID(uid));
+  return (classId ? dbPut(p, classId) : dbDelete(p))
+    .then(fetchData)
+    .catch(function (err) { alert("Đổi lớp thất bại: " + err.message); });
+}
+
+function deleteStudent(uid) {
+  return fetch(dbURL("/students/" + encodeURIComponent(uid) + ".json"), { method: "DELETE" })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return dbDelete("/studentClass/" + encodeURIComponent(uid));
+    })
+    .then(function () {
+      return fetchData();
+    })
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); });
+}
+
+function deleteAll() {
+  return fetch(dbURL("/attendance.json"), { method: "DELETE" })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return fetchData();
+    })
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); });
+}
+
+// ---------- Khu / Khoa / Lop ----------
+function areaName(id)  { return org.areas[id] ? String(org.areas[id]) : ""; }
+function facOf(id)     { return org.faculties[id] || null; }
+function classOf(id)   { return org.classes[id] || null; }
+
+// {classId, className, facId, facName, areaId, areaName} cua 1 SV (rong neu chua xep lop)
+function infoOfUID(uid) {
+  var cid = stuClass[normUID(uid)] || "";
+  var c = classOf(cid);
+  if (!c) return { classId: "", className: "", facId: "", facName: "", areaId: "", areaName: "" };
+  var f = facOf(c.faculty);
+  var aid = f ? f.area : "";
+  return {
+    classId: cid, className: c.name || "",
+    facId: c.faculty || "", facName: f ? f.name || "" : "",
+    areaId: aid || "", areaName: areaName(aid)
+  };
+}
+
+function matchesFilter(uid) {
+  if (!fArea && !fFac && !fClass) return true;
+  var i = infoOfUID(uid);
+  if (fClass === "__none") return !i.classId;
+  if (fClass && i.classId !== fClass) return false;
+  if (fFac && i.facId !== fFac) return false;
+  if (fArea && i.areaId !== fArea) return false;
+  return true;
+}
+
+function filteredRoster() {
+  return roster.filter(function (s) { return matchesFilter(s.uid); });
+}
+
+// "Lop DHTH17A", nhung ten da co san chu "Khu ..." thi khong lap lai
+function withPrefix(prefix, name) {
+  name = String(name || "?");
+  return name.toLowerCase().indexOf(prefix.toLowerCase()) === 0 ? name : prefix + " " + name;
+}
+function scopeText() {
+  if (fClass === "__none") return "Chưa xếp lớp";
+  if (fClass) { var c = classOf(fClass); return withPrefix("Lớp", c && c.name); }
+  if (fFac)   { var f = facOf(fFac);     return withPrefix("Khoa", f && f.name); }
+  if (fArea)  return withPrefix("Khu", areaName(fArea));
+  return "Toàn trường";
+}
+
+function sortedIds(obj, nameFn) {
+  return Object.keys(obj).sort(function (a, b) {
+    return nameFn(a).localeCompare(nameFn(b), "vi", { numeric: true });
+  });
+}
+function areaIds()  { return sortedIds(org.areas, areaName); }
+function facIds()   { return sortedIds(org.faculties, function (id) { return (facOf(id) || {}).name || ""; }); }
+function classIds() { return sortedIds(org.classes, function (id) { return (classOf(id) || {}).name || ""; }); }
+
+// "DHTH17A · CNTT · Khu A"
+function classLabel(cid) {
+  var c = classOf(cid);
+  if (!c) return "";
+  var f = facOf(c.faculty);
+  var parts = [c.name];
+  if (f) { parts.push(f.name); if (areaName(f.area)) parts.push(areaName(f.area)); }
+  return parts.join(" · ");
+}
+
+function optionsHTML(list, selected, emptyLabel) {
+  var html = emptyLabel !== null ? '<option value="">' + esc(emptyLabel) + "</option>" : "";
+  return html + list.map(function (o) {
+    return '<option value="' + esc(o.id) + '"' + (o.id === selected ? " selected" : "") + ">" + esc(o.label) + "</option>";
+  }).join("");
+}
+
+// ---------- Loc ----------
+function visibleRecords() {
+  var q = searchText.trim().toLowerCase();
+  return records.filter(function (r) {
+    if (!matchesFilter(r.uid)) return false;
+    if (filterDate && r.timestamp && isoOf(r.timestamp) !== filterDate) return false;
+    if (filterDate && !r.timestamp) return false;
+    if (q) {
+      var hay = (nameOf(r.uid, r.name) + " " + r.uid).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+}
+
+// Ban ghi dau tien trong ngay dang loc cua tung UID -> gio diem danh cua sinh vien
+function firstByUID() {
+  var map = {};
+  records.forEach(function (r) {
+    if (filterDate && (!r.timestamp || isoOf(r.timestamp) !== filterDate)) return;
+    var k = normUID(r.uid);
+    if (!map[k] || r.timestamp < map[k].timestamp) map[k] = r;
+  });
+  return map;
+}
+
+// ---------- Render ----------
+// ESP32 duoc coi la online neu heartbeat gan nhat cach day duoi 60 giay
+// (ESP32 gui heartbeat moi 20 giay -> cho phep lo 2 nhip truoc khi bao offline)
+var DEVICE_TIMEOUT = 60000;
+
+function deviceOnline() {
+  return !!(device && device.lastSeen && Date.now() - device.lastSeen < DEVICE_TIMEOUT);
+}
+
+// Tu lam moi 5s khong duoc dong dropdown / xoa chu dang go cua nguoi dung
+function userBusy(container) {
+  var a = document.activeElement;
+  return !!(a && a.tagName === "SELECT" && (!container || container.contains(a)));
+}
+
+function render() {
+  renderDevice();
+  if (!userBusy($("fArea").parentNode.parentNode) && !userBusy($("newClass").parentNode)) renderFilters();
+  renderStats();
+  renderClassStats();
+  if (!userBusy($("stuBody"))) renderRoster();
+  if (!userBusy(document.querySelector(".org"))) renderOrg();
+  renderSession();
+  renderBuzzer();
+  renderTelegram();
+  renderLog();
+  renderChart();
+  renderEnv();
+}
+
+function renderDevice() {
+  var dot = $("espDot");
+  var el = $("espStatus");
+
+  var put = function (cls, text, tip) {
+    if (dot.className !== cls) dot.className = cls;
+    if (el.textContent !== text) el.textContent = text;
+    el.parentNode.title = tip;
+  };
+  if (!device || !device.lastSeen) {
+    put("dot", "ESP32 · chưa kết nối", "Chưa có heartbeat nào trong node device của Firebase");
+    return;
+  }
+
+  var parts = [];
+  if (device.ssid) parts.push("WiFi " + device.ssid);
+  if (device.ip) parts.push(device.ip);
+  if (device.rssi !== undefined && device.rssi !== null) parts.push(device.rssi + " dBm");
+
+  if (deviceOnline()) {
+    put("dot on", "ESP32 · Online" + (device.pending ? " · " + device.pending + " chờ gửi" : ""),
+        "ESP32 online · " + parts.join(" · "));
+  } else {
+    put("dot err", "ESP32 · Offline", "ESP32 offline · lần cuối " + fmtDateTime(device.lastSeen) +
+        (parts.length ? " · " + parts.join(" · ") : ""));
+  }
+}
+
+function renderStats() {
+  var ros = filteredRoster();
+  var inDay = records.filter(function (r) {
+    return matchesFilter(r.uid) && (!filterDate || (r.timestamp && isoOf(r.timestamp) === filterDate));
+  });
+  var present = Object.keys(firstByUID()).filter(function (u) {
+    return ros.some(function (s) { return normUID(s.uid) === u; });
+  }).length;
+  var latest = records[0];
+  var scope = filterDate
+    ? new Date(filterDate + "T00:00:00").toLocaleDateString("vi-VN")
+    : "tất cả ngày";
+
+  var rate = ros.length ? Math.round(present / ros.length * 100) : 0;
+  scope = scopeText() + " · " + scope;
+
+  // Uu tien so lieu truc tiep tu heartbeat cua ESP32, khong co thi lay lan quet gan nhat
+  var env;
+  if (deviceOnline()) {
+    env = { t: device.temperature, h: device.humidity, hint: "Trực tiếp · " + fmtTime(device.lastSeen) };
+  } else if (latest) {
+    env = { t: latest.temperature, h: latest.humidity, hint: "Lần quét cuối · " + fmtTime(latest.timestamp) };
+  } else {
+    env = null;
+  }
+
+  $("stats").innerHTML =
+    stat("blue", "Lượt điểm danh", inDay.length, scope) +
+    stat("green", "Sinh viên có mặt", present + "/" + ros.length, "Tỉ lệ " + rate + "% · " + scopeText()) +
+    stat("red", "Sinh viên vắng", Math.max(0, ros.length - present), scope) +
+    stat(deviceOnline() && envNowStatus().alert ? "red" : "", "Nhiệt độ / độ ẩm", env ? num(env.t, "°C") : "—",
+         env ? "Độ ẩm " + num(env.h, "%") + " · " + env.hint : "Chưa có dữ liệu");
+}
+
+function stat(cls, label, value, hint) {
+  return '<div class="stat ' + cls + '">' +
+    '<div class="label">' + esc(label) + "</div>" +
+    '<div class="value">' + esc(String(value)) + "</div>" +
+    '<div class="hint">' + esc(hint) + "</div>" +
+    "</div>";
+}
+
+// ---------- Lop dang diem danh + canh bao sai lop ----------
+function readClassAlerts(data) {
+  classAlertList = [];
+  if (data && typeof data === "object") {
+    Object.keys(data).forEach(function (k) {
+      var a = data[k] || {};
+      classAlertList.push({ key: k, uid: a.uid || "", name: a.name || "", cls: a.cls || "", session: a.session || "", ts: a.ts || 0 });
+    });
+  }
+  classAlertList.sort(function (a, b) { return b.ts - a.ts; });
+  var first = seenAlerts === null;
+  if (first) seenAlerts = {};
+  // Canh bao moi (sau lan tai dau) -> thong bao; cu hon 10 phut thi bo qua
+  classAlertList.slice().reverse().forEach(function (a) {
+    if (seenAlerts[a.key]) return;
+    seenAlerts[a.key] = true;
+    if (!first && Date.now() - a.ts < 600000) notifyWrongClass(a);
+  });
+}
+
+function classNameOf(cid) {
+  var c = classOf(cid);
+  return c ? c.name : (cid || "");
+}
+
+function notifyWrongClass(a) {
+  var who = nameOf(a.uid, a.name) || fmtUID(a.uid);
+  var mine = a.cls ? "lớp " + classNameOf(a.cls) : "chưa xếp lớp";
+  var msg = who + " (" + mine + ") quẹt thẻ khi đang điểm danh lớp " + classNameOf(a.session);
+  var box = document.createElement("div");
+  box.className = "toast";
+  box.innerHTML = "<strong>⚠ Quét sai lớp</strong>" + esc(msg);
+  $("toasts").appendChild(box);
+  setTimeout(function () { box.remove(); }, 8000);
+  box.addEventListener("click", function () { box.remove(); });
+  if (window.Notification && Notification.permission === "granted" && document.hidden) {
+    try { new Notification("Quét sai lớp", { body: msg }); } catch (e) {}
+  }
+}
+
+// ---------- Am luong coi ----------
+function renderBuzzer() {
+  if (buzzDirty) return;
+  var v = buzzer && buzzer.volume !== undefined ? Number(buzzer.volume) : 100;
+  $("buzzVol").value = v;
+  $("buzzVal").textContent = v + "%";
+}
+$("buzzVol").addEventListener("input", function () {
+  buzzDirty = true;
+  $("buzzVal").textContent = this.value + "%";
+  $("buzzMsg").textContent = "Chưa lưu";
+});
+$("buzzSaveBtn").addEventListener("click", function () {
+  var v = Number($("buzzVol").value);
+  $("buzzMsg").textContent = "Đang lưu…";
+  dbPut("/buzzer/volume", v)
+    .then(function () { return dbPut("/buzzer/testAt", { ".sv": "timestamp" }); })   // luu xong keu thu luon
+    .then(function () { buzzDirty = false; $("buzzMsg").textContent = "Đã lưu " + v + "% — board kêu thử trong ~3 giây"; return fetchData(); })
+    .catch(function (err) { $("buzzMsg").textContent = "Lưu thất bại: " + err.message; });
+});
+$("buzzTestBtn").addEventListener("click", function () {
+  $("buzzMsg").textContent = "Đã gửi — board kêu trong ~3 giây";
+  dbPut("/buzzer/testAt", { ".sv": "timestamp" })
+    .catch(function (err) { $("buzzMsg").textContent = "Gửi thất bại: " + err.message; });
+});
+
+// ---------- Thong bao Telegram ----------
+var TG_EVENTS = ["attend", "dup", "wrongClass", "invalid", "env", "device"];
+function tgEvInputs() { return Array.prototype.slice.call(document.querySelectorAll("[data-tg-ev]")); }
+
+function renderTelegram() {
+  var c = tg || {};
+  var ev = c.events || {};
+  if (!tgDirty) {
+    $("tgOn").checked = c.enabled !== false;
+    if (document.activeElement !== $("tgToken")) $("tgToken").value = c.token || "";
+    if (document.activeElement !== $("tgChat")) $("tgChat").value = c.chatId ? String(c.chatId) : "";
+    tgEvInputs().forEach(function (el) { el.checked = ev[el.getAttribute("data-tg-ev")] !== false; });
+  }
+  var s = tgStatus || {};
+  $("tgToken").placeholder = s.fwToken ? "Để trống = dùng token trong firmware (đã có)"
+                                       : "Dán token từ @BotFather (firmware chưa có token)";
+  $("tgChat").placeholder = s.fwChat ? "Để trống = dùng " + s.fwChat + " (firmware)" : "VD: 123456789 hoặc -100… (nhóm)";
+
+  var st = $("tgState");
+  var hasTok = !!(c.token || s.fwToken), hasChat = !!(c.chatId || s.fwChat);
+  var txt, color = "";
+  if (c.enabled === false) txt = "Đang tắt";
+  else if (!hasTok || !hasChat) { txt = "Chưa đủ cấu hình (" + (!hasTok ? "thiếu token" : "thiếu chat ID") + ")"; color = "#b7791f"; }
+  else if (!s.at) txt = "Chưa gửi tin nào";
+  else if (s.ok) { txt = "✓ Gửi được · " + fmtDateTime(s.at); color = "#2b8a3e"; }
+  else { txt = "✗ Lỗi " + (s.code || "") + (s.err ? ": " + s.err : "") + " · " + fmtDateTime(s.at); color = "#c92a2a"; }
+  if (st.textContent !== txt) st.textContent = txt;
+  st.style.color = color;
+}
+
+["tgOn", "tgToken", "tgChat"].forEach(function (id) {
+  $(id).addEventListener("input", function () { tgDirty = true; $("tgMsg").textContent = "Chưa lưu"; });
+});
+tgEvInputs().forEach(function (el) {
+  el.addEventListener("change", function () { tgDirty = true; $("tgMsg").textContent = "Chưa lưu"; });
+});
+renderTelegram();   // hien mac dinh (bat het) ngay ca khi chua tai duoc Firebase
+
+function tgSave() {
+  var events = {};
+  tgEvInputs().forEach(function (el) { events[el.getAttribute("data-tg-ev")] = el.checked; });
+  var chat = $("tgChat").value.trim();
+  var val = {
+    enabled: $("tgOn").checked,
+    token: $("tgToken").value.trim(),
+    chatId: chat,
+    events: events
+  };
+  if (tg && tg.testAt) val.testAt = tg.testAt;      // giu moc "gui thu" cu, khong gui lai
+  if (val.token && !/^\d+:[\w-]{30,}$/.test(val.token)) return Promise.reject(new Error("Token không đúng dạng 123456:ABC…"));
+  if (chat && !/^-?\d+$/.test(chat) && !/^@\w+$/.test(chat)) return Promise.reject(new Error("Chat ID phải là số (hoặc @tenkenh)"));
+  return dbPut("/telegram", val).then(function () { tg = val; tgDirty = false; });
+}
+
+$("tgSaveBtn").addEventListener("click", function () {
+  $("tgMsg").textContent = "Đang lưu…";
+  tgSave()
+    .then(function () { $("tgMsg").textContent = "Đã lưu — board áp dụng trong ~10 giây"; renderTelegram(); })
+    .catch(function (err) { $("tgMsg").textContent = "Lưu thất bại: " + err.message; });
+});
+
+$("tgTestBtn").addEventListener("click", function () {
+  $("tgMsg").textContent = "Đang gửi…";
+  (tgDirty ? tgSave() : Promise.resolve())
+    .then(function () { return dbPut("/telegram/testAt", { ".sv": "timestamp" }); })
+    .then(function () { $("tgMsg").textContent = "Đã yêu cầu — ESP32 gửi tin thử trong ~10 giây, kết quả hiện ở góc phải"; })
+    .catch(function (err) { $("tgMsg").textContent = "Gửi thất bại: " + err.message; });
+});
+
+// Lay chat ID: doc tin nhan moi nhat gui toi bot (nguoi dung nhan /start cho bot truoc).
+// Trinh duyet goi thang Bot API (Telegram cho phep CORS); khong luu token o dau khac.
+$("tgFindBtn").addEventListener("click", function () {
+  var token = $("tgToken").value.trim();
+  if (!token) { $("tgMsg").textContent = "Nhập bot token vào ô bên trái trước (token trong firmware trình duyệt không đọc được)."; return; }
+  $("tgMsg").textContent = "Đang đọc tin nhắn gửi tới bot…";
+  fetch("https://api.telegram.org/bot" + encodeURIComponent(token).replace("%3A", ":") + "/getUpdates?limit=20")
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) throw new Error(d.description || "Telegram từ chối");
+      var chats = [];
+      (d.result || []).forEach(function (u) {
+        var m = u.message || u.channel_post || u.my_chat_member;
+        if (m && m.chat && chats.every(function (c) { return c.id !== m.chat.id; })) chats.push(m.chat);
+      });
+      if (!chats.length) {
+        $("tgMsg").textContent = "Chưa thấy tin nào. Mở Telegram, nhắn /start cho bot rồi bấm lại. " +
+          "(Nếu ESP32 đang chạy với token này, bot đã đọc mất tin — nhắn /id cho bot để xem chat ID.)";
+        return;
+      }
+      var c = chats[chats.length - 1];
+      $("tgChat").value = String(c.id);
+      tgDirty = true;
+      $("tgMsg").textContent = "Tìm thấy: " + (c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || c.id) +
+        " (" + c.type + ") — bấm Lưu";
+    })
+    .catch(function (err) { $("tgMsg").textContent = "Không đọc được: " + err.message + " (mạng có thể chặn Telegram)"; });
+});
+
+function renderSession() {
+  var sel = $("sessClass");
+  var cur = session ? session.classId : "";
+  if (document.activeElement !== sel) {
+    var opts = classIds().map(function (id) { return { id: id, label: classLabel(id) }; });
+    // Lop da bi xoa nhung van dang chon -> van hien de nguoi dung biet
+    if (cur && !classOf(cur)) opts.unshift({ id: cur, label: (session.className || cur) + " (đã xoá)" });
+    setHTML(sel, optionsHTML(opts, cur, "— Không giới hạn lớp —"));
+  }
+  $("sessionCard").classList.toggle("active", !!cur);
+  setHTML($("sessMsg"), cur
+    ? '<span class="pill warn">Chỉ nhận lớp ' + esc(classNameOf(cur) || session.className) + "</span>"
+    : "Mọi sinh viên đều điểm danh được");
+
+  var body = $("wrongBody");
+  if (!classAlertList.length) {
+    setHTML(body, '<tr><td colspan="5" class="empty">Chưa có lượt quét sai lớp nào.</td></tr>');
+    $("wrongClearBtn").disabled = true;
+    $("wrongBadge").hidden = true;
+    return;
+  }
+  $("wrongClearBtn").disabled = false;
+  var today = todayISO();
+  var nToday = classAlertList.filter(function (a) { return a.ts && isoOf(a.ts) === today; }).length;
+  $("wrongBadge").textContent = nToday;
+  $("wrongBadge").hidden = !nToday;
+  setHTML(body, classAlertList.slice(0, 10).map(function (a) {
+    return "<tr><td>" + fmtDateTime(a.ts) + "</td><td>" + esc(nameOf(a.uid, a.name)) +
+      ' <span class="mono" style="color:#868e96">' + esc(fmtUID(a.uid)) + "</span></td><td>" +
+      (a.cls ? esc(classNameOf(a.cls)) : '<span class="pill no">chưa xếp lớp</span>') + "</td><td>" +
+      esc(classNameOf(a.session)) + "</td>" +
+      '<td><button class="link" data-del-alert="' + esc(a.key) + '">Xoá</button></td></tr>';
+  }).join(""));
+}
+
+$("wrongBody").addEventListener("click", function (e) {
+  var key = e.target.getAttribute && e.target.getAttribute("data-del-alert");
+  if (!key) return;
+  e.target.disabled = true;
+  dbDelete("/classAlerts/" + encodeURIComponent(key))
+    .then(fetchData)
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); e.target.disabled = false; });
+});
+$("wrongClearBtn").addEventListener("click", function () {
+  if (!confirm("Xoá toàn bộ lịch sử quét sai lớp? Không thể hoàn tác.")) return;
+  dbDelete("/classAlerts")
+    .then(fetchData)
+    .catch(function (err) { alert("Xoá thất bại: " + err.message); });
+});
+
+$("sessClass").addEventListener("change", function () {
+  var cid = this.value;
+  var c = classOf(cid);
+  var p = cid ? dbPut("/session", { classId: cid, className: c ? c.name : "", setAt: { ".sv": "timestamp" } })
+              : dbDelete("/session");
+  $("sessMsg").textContent = "Đang lưu…";
+  p.then(fetchData).catch(function (err) { alert("Đổi lớp điểm danh thất bại: " + err.message); fetchData(); });
+  if (cid && window.Notification && Notification.permission === "default") Notification.requestPermission();
+  this.blur();
+});
+
+// ---------- Cap nhat truc tiep (Firebase REST streaming) ----------
+// Firebase day su kien ngay khi du lieu doi -> khong phai cho vong tai dinh ky.
+// Lan "put" dau tien cua moi stream la du lieu hien tai -> bo qua.
+var streams = [];
+var streamTimer = null;
+function startStreams() {
+  streams.forEach(function (es) { es.close(); });
+  streams = [];
+  if (!cfg.host || !window.EventSource) return;
+  ["/attendance", "/students", "/studentClass", "/classAlerts"].forEach(function (path) {
+    var es = new EventSource(dbURL(path + ".json"));
+    var primed = false;
+    var onChange = function () {
+      if (!primed) { primed = true; return; }
+      clearTimeout(streamTimer);
+      streamTimer = setTimeout(fetchData, 150);
+    };
+    es.addEventListener("put", onChange);
+    es.addEventListener("patch", onChange);
+    es.onerror = function () { primed = false; };   // tu ket noi lai -> lai nhan "put" dau
+    streams.push(es);
+  });
+}
+
+function renderRoster() {
+  var first = firstByUID();
+  var body = $("stuBody");
+  var ros = filteredRoster();
+  $("rosterScope").textContent = scopeText() + " · " + ros.length + " SV";
+
+  if (!ros.length) {
+    setHTML(body, '<tr><td colspan="7" class="empty">' +
+      (roster.length ? "Không có sinh viên nào thuộc " + esc(scopeText()) + "." : "Chưa có sinh viên nào. Nhập tên, chọn lớp rồi bấm “+ Thêm sinh viên”.") +
+      "</td></tr>");
+    return;
+  }
+
+  var classOpts = classIds().map(function (id) { return { id: id, label: classLabel(id) }; });
+
+  setHTML(body, ros.map(function (s, i) {
+    var rec = first[normUID(s.uid)];
+    var unnamed = isAutoName(s.name);
+    var cid = stuClass[normUID(s.uid)] || "";
+    return "<tr>" +
+      "<td>" + (i + 1) + "</td>" +
+      '<td><button class="link" style="padding:0;font-weight:' + (unnamed ? "400" : "600") +
+        '" data-edit-stu="' + esc(s.uid) + '">' + esc(s.name) + "</button>" +
+        (unnamed ? ' <span class="pill no">chưa đặt tên</span>' : "") + "</td>" +
+      '<td><select data-stu-class="' + esc(s.uid) + '">' +
+        optionsHTML(classOpts, cid, cid && classOf(cid) ? "— Chưa xếp lớp —" : "⚠ Chưa xếp lớp") + "</select></td>" +
+      '<td class="mono">' + esc(fmtUID(s.uid)) + "</td>" +
+      "<td>" + (rec ? '<span class="pill ok">Có mặt</span>' : '<span class="pill no">Vắng</span>') + "</td>" +
+      "<td>" + (rec ? fmtTime(rec.timestamp) : "—") + "</td>" +
+      '<td><button class="link" data-del-stu="' + esc(s.uid) + '">Xoá</button></td>' +
+      "</tr>";
+  }).join(""));
+}
+
+function renderLog() {
+  var list = visibleRecords();
+  var body = $("logBody");
+
+  if (!list.length) {
+    setHTML(body, '<tr><td colspan="8" class="empty">Không có bản ghi nào khớp bộ lọc.</td></tr>');
+    return;
+  }
+
+  setHTML(body, list.map(function (r, i) {
+    return "<tr>" +
+      "<td>" + (i + 1) + "</td>" +
+      "<td>" + fmtDateTime(r.timestamp) + "</td>" +
+      "<td>" + esc(nameOf(r.uid, r.name)) + "</td>" +
+      "<td>" + (esc(infoOfUID(r.uid).className) || '<span style="color:#adb5bd">—</span>') + "</td>" +
+      '<td class="mono">' + esc(r.uid) + "</td>" +
+      '<td class="num">' + num(r.temperature, " °C") + "</td>" +
+      '<td class="num">' + num(r.humidity, " %") + "</td>" +
+      '<td><button class="link" data-del-rec="' + esc(r.key) + '">Xoá</button></td>' +
+      "</tr>";
+  }).join(""));
+}
+
+function renderFilters() {
+  var aOpts = areaIds().map(function (id) { return { id: id, label: areaName(id) }; });
+  var fOpts = facIds().filter(function (id) { return !fArea || (facOf(id) || {}).area === fArea; })
+    .map(function (id) { return { id: id, label: facOf(id).name }; });
+  var cOpts = classIds().filter(function (id) {
+    var c = classOf(id), f = facOf(c.faculty);
+    if (fFac && c.faculty !== fFac) return false;
+    if (fArea && (!f || f.area !== fArea)) return false;
+    return true;
+  }).map(function (id) { return { id: id, label: classOf(id).name }; });
+  cOpts.push({ id: "__none", label: "⚠ Chưa xếp lớp" });
+
+  setHTML($("fArea"), optionsHTML(aOpts, fArea, "Tất cả"));
+  setHTML($("fFac"), optionsHTML(fOpts, fFac, "Tất cả"));
+  setHTML($("fClass"), optionsHTML(cOpts, fClass, "Tất cả"));
+
+  // Lop chon cho SV moi: mac dinh theo lop dang loc
+  var keep = $("newClass").value || (fClass && fClass !== "__none" ? fClass : "");
+  setHTML($("newClass"), optionsHTML(
+    classIds().map(function (id) { return { id: id, label: classLabel(id) }; }),
+    keep, classIds().length ? "— Chọn lớp —" : "Chưa có lớp — tạo ở cuối trang"));
+}
+
+function renderClassStats() {
+  var first = firstByUID();
+  var groups = {};          // classId -> {total, present}
+  filteredRoster().forEach(function (s) {
+    var cid = stuClass[normUID(s.uid)];
+    if (!classOf(cid)) cid = "__none";
+    var g = groups[cid] || (groups[cid] = { total: 0, present: 0 });
+    g.total++;
+    if (first[normUID(s.uid)]) g.present++;
+  });
+  // Lop chua co SV van hien (si so 0) neu nam trong pham vi loc
+  classIds().forEach(function (id) {
+    if (groups[id]) return;
+    var c = classOf(id), f = facOf(c.faculty);
+    if (fClass && fClass !== id) return;
+    if (fFac && c.faculty !== fFac) return;
+    if (fArea && (!f || f.area !== fArea)) return;
+    if (fClass === "__none") return;
+    groups[id] = { total: 0, present: 0 };
+  });
+
+  var scope = filterDate ? new Date(filterDate + "T00:00:00").toLocaleDateString("vi-VN") : "tất cả ngày";
+  $("classStatScope").textContent = scopeText() + " · " + scope;
+
+  var ids = Object.keys(groups).sort(function (a, b) {
+    if (a === "__none") return 1;
+    if (b === "__none") return -1;
+    return classLabel(a).localeCompare(classLabel(b), "vi", { numeric: true });
+  });
+  if (!ids.length) {
+    setHTML($("classStatBody"), '<tr><td colspan="7" class="empty">Chưa có lớp nào. Tạo Khu → Khoa → Lớp ở cuối trang.</td></tr>');
+    return;
+  }
+  setHTML($("classStatBody"), ids.map(function (id) {
+    var g = groups[id];
+    var c = classOf(id), f = c ? facOf(c.faculty) : null;
+    var rate = g.total ? Math.round(g.present / g.total * 100) : 0;
+    return "<tr>" +
+      "<td>" + (c ? '<button class="link" style="padding:0;font-weight:600" data-pick-class="' + esc(id) + '">' + esc(c.name) + "</button>"
+                  : '<button class="link" style="padding:0" data-pick-class="__none">⚠ Chưa xếp lớp</button>') + "</td>" +
+      "<td>" + esc(f ? f.name : "—") + "</td>" +
+      "<td>" + esc(f ? areaName(f.area) || "—" : "—") + "</td>" +
+      '<td class="num">' + g.total + "</td>" +
+      '<td class="num" style="color:#2f9e44;font-weight:600">' + g.present + "</td>" +
+      '<td class="num" style="color:#e03131">' + (g.total - g.present) + "</td>" +
+      '<td class="num">' + (g.total ? rate + "%" : "—") + "</td>" +
+      "</tr>";
+  }).join(""));
+}
+
+function renderOrg() {
+  var countFac = function (aid) { return facIds().filter(function (id) { return facOf(id).area === aid; }).length; };
+  var countCls = function (fid) { return classIds().filter(function (id) { return classOf(id).faculty === fid; }).length; };
+  var countStu = function (cid) { return roster.filter(function (s) { return stuClass[normUID(s.uid)] === cid; }).length; };
+
+  $("areaCnt").textContent = "(" + areaIds().length + ")";
+  $("facCnt").textContent = "(" + facIds().length + ")";
+  $("classCnt").textContent = "(" + classIds().length + ")";
+
+  var li = function (kind, id, name, meta) {
+    return '<li><span class="grow"><strong>' + esc(name) + '</strong> <span class="meta">' + esc(meta) + "</span></span>" +
+      '<button class="link" data-org-edit="' + kind + '" data-id="' + esc(id) + '">Sửa</button>' +
+      '<button class="link" style="color:#c92a2a" data-org-del="' + kind + '" data-id="' + esc(id) + '">Xoá</button></li>';
+  };
+  var empty = function (t) { return '<li><span class="meta">' + t + "</span></li>"; };
+
+  setHTML($("areaList"), areaIds().map(function (id) {
+    return li("area", id, areaName(id), countFac(id) + " khoa");
+  }).join("") || empty("Chưa có khu nào"));
+  setHTML($("facList"), facIds().map(function (id) {
+    var f = facOf(id);
+    return li("fac", id, f.name, (areaName(f.area) || "chưa gắn khu") + " · " + countCls(id) + " lớp");
+  }).join("") || empty("Chưa có khoa nào"));
+  setHTML($("classList"), classIds().map(function (id) {
+    var c = classOf(id), f = facOf(c.faculty);
+    return li("class", id, c.name, (f ? f.name : "chưa gắn khoa") + " · " + countStu(id) + " SV");
+  }).join("") || empty("Chưa có lớp nào"));
+
+  var keepA = $("facArea").value, keepF = $("classFac").value;
+  setHTML($("facArea"), optionsHTML(areaIds().map(function (id) { return { id: id, label: areaName(id) }; }),
+                                       keepA || fArea, "— Thuộc khu —"));
+  setHTML($("classFac"), optionsHTML(facIds().map(function (id) {
+    var f = facOf(id); return { id: id, label: f.name + (areaName(f.area) ? " · " + areaName(f.area) : "") };
+  }), keepF || fFac, "— Thuộc khoa —"));
+}
+
+function renderChart() {
+  var buckets = new Array(24).fill(0);
+  visibleRecords().forEach(function (r) {
+    if (r.timestamp) buckets[new Date(r.timestamp).getHours()]++;
+  });
+  var max = Math.max.apply(null, buckets);
+
+  setHTML($("chart"), buckets.map(function (n, h) {
+    var pct = max ? Math.round(n / max * 100) : 0;
+    return '<div class="col">' +
+      '<div class="cnt">' + (n || "") + "</div>" +
+      '<div class="bar' + (n ? "" : " zero") + '" style="height:' + (n ? Math.max(pct, 4) : 2) + '%"></div>' +
+      '<div class="hr">' + h + "</div>" +
+      "</div>";
+  }).join(""));
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+// ---------- Xuat diem danh: chon Khu / Khoa / Lop + khoang ngay ----------
+var xArea = "", xFac = "", xClass = "";
+
+function xMatches(uid) {
+  if (!xArea && !xFac && !xClass) return true;
+  var i = infoOfUID(uid);
+  if (xClass === "__none") return !i.classId;
+  if (xClass && i.classId !== xClass) return false;
+  if (xFac && i.facId !== xFac) return false;
+  if (xArea && i.areaId !== xArea) return false;
+  return true;
+}
+function xScopeText() {
+  if (xClass === "__none") return "Chưa xếp lớp";
+  if (xClass) { var c = classOf(xClass); return withPrefix("Lớp", c && c.name); }
+  if (xFac)   { var f = facOf(xFac);     return withPrefix("Khoa", f && f.name); }
+  if (xArea)  return withPrefix("Khu", areaName(xArea));
+  return "Toàn trường";
+}
+function xMode() {
+  var el = document.querySelector('input[name="xMode"]:checked');
+  return el ? el.value : "sheet";
+}
+function xRange() {
+  var from = $("xFrom").value, to = $("xTo").value;
+  if (from && to && from > to) { var t = from; from = to; to = t; }
+  return { from: from, to: to };
+}
+function inRange(iso, rg) {
+  if (rg.from && iso < rg.from) return false;
+  if (rg.to && iso > rg.to) return false;
+  return true;
+}
+// Ban ghi trong pham vi xuat, cu nhat truoc
+function xRecords() {
+  var rg = xRange();
+  return records.filter(function (r) {
+    if (!r.timestamp || !xMatches(r.uid)) return false;
+    return inRange(isoOf(r.timestamp), rg);
+  }).sort(function (a, b) { return a.timestamp - b.timestamp; });
+}
+// Ngay dua vao bang: ngay co it nhat 1 luot quet (bo ngay nghi), luon gom ngay chon neu chi 1 ngay
+function xDays(list) {
+  var rg = xRange(), set = {};
+  list.forEach(function (r) { set[isoOf(r.timestamp)] = 1; });
+  if (rg.from && rg.from === rg.to) set[rg.from] = 1;
+  return Object.keys(set).sort();
+}
+function xRoster() {
+  return roster.filter(function (s) { return xMatches(s.uid); }).sort(function (a, b) {
+    var ia = infoOfUID(a.uid), ib = infoOfUID(b.uid);
+    return (ia.className || "~").localeCompare(ib.className || "~", "vi", { numeric: true }) ||
+           String(a.name).localeCompare(String(b.name), "vi");
+  });
+}
+
+function renderExportFilters() {
+  var aOpts = areaIds().map(function (id) { return { id: id, label: areaName(id) }; });
+  if (xArea && !org.areas[xArea]) xArea = "";
+  var fIds = facIds().filter(function (id) { return !xArea || (facOf(id) || {}).area === xArea; });
+  if (xFac && fIds.indexOf(xFac) === -1) xFac = "";
+  var cIds = classIds().filter(function (id) {
+    var c = classOf(id), f = facOf(c.faculty);
+    if (xFac && c.faculty !== xFac) return false;
+    if (xArea && (!f || f.area !== xArea)) return false;
+    return true;
+  });
+  if (xClass && xClass !== "__none" && cIds.indexOf(xClass) === -1) xClass = "";
+  var cOpts = cIds.map(function (id) { return { id: id, label: classOf(id).name }; });
+  cOpts.push({ id: "__none", label: "⚠ Chưa xếp lớp" });
+
+  $("xArea").innerHTML = optionsHTML(aOpts, xArea, "Tất cả khu");
+  $("xFac").innerHTML = optionsHTML(fIds.map(function (id) { return { id: id, label: facOf(id).name }; }), xFac, "Tất cả khoa");
+  $("xClass").innerHTML = optionsHTML(cOpts, xClass, "Tất cả lớp");
+  renderExportSummary();
+}
+
+function renderExportSummary() {
+  var list = xRecords(), rg = xRange();
+  var when = rg.from && rg.to ? (rg.from === rg.to ? "ngày " + rg.from : rg.from + " → " + rg.to)
+           : rg.from ? "từ " + rg.from : rg.to ? "đến " + rg.to : "tất cả ngày";
+  var txt = esc(xScopeText()) + " · " + esc(when) + ": ";
+  if (xMode() === "sheet") {
+    var n = xRoster().length, d = xDays(list).length;
+    txt += "<strong>" + n + "</strong> sinh viên × <strong>" + d + "</strong> ngày có điểm danh";
+  } else {
+    txt += "<strong>" + list.length + "</strong> lượt quét";
+  }
+  $("xSummary").innerHTML = txt;
+}
+
+function openExport() {
+  // Mac dinh theo thanh Loc va ngay dang xem
+  xArea = fArea; xFac = fFac; xClass = fClass;
+  $("xFrom").value = filterDate || "";
+  $("xTo").value = filterDate || "";
+  renderExportFilters();
+  var dlg = $("exportDlg");
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+}
+function closeExport() {
+  var dlg = $("exportDlg");
+  if (dlg.close) dlg.close(); else dlg.removeAttribute("open");
+}
+
+function exportCSV() {
+  var list = xRecords(), rows;
+  if (xMode() === "sheet") {
+    var stu = xRoster();
+    if (!stu.length) { alert("Không có sinh viên nào thuộc " + xScopeText() + "."); return; }
+    var days = xDays(list);
+    if (!days.length) { alert("Không có ngày nào có điểm danh trong khoảng đã chọn."); return; }
+    // first[uid][ngay] = luot quet dau tien
+    var first = {};
+    list.forEach(function (r) {
+      var k = normUID(r.uid), d = isoOf(r.timestamp);
+      first[k] = first[k] || {};
+      if (!first[k][d]) first[k][d] = r;   // list da sap cu -> moi
+    });
+    var head = ["STT", "Ho ten", "UID", "Lop", "Khoa", "Khu"];
+    days.forEach(function (d) { head.push(d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4)); });
+    head.push("So buoi co mat", "So buoi vang");
+    rows = [head];
+    stu.forEach(function (s, i) {
+      var inf = infoOfUID(s.uid), k = normUID(s.uid), have = 0;
+      var row = [i + 1, s.name, fmtUID(normUID(s.uid)), inf.className, inf.facName, inf.areaName];
+      days.forEach(function (d) {
+        var r = first[k] && first[k][d];
+        if (r) have++;
+        row.push(r ? fmtTime(r.timestamp) : "Vang");
+      });
+      row.push(have, days.length - have);
+      rows.push(row);
+    });
+  } else {
+    if (!list.length) { alert("Không có lượt quét nào trong phạm vi đã chọn."); return; }
+    rows = [["STT", "Thoi gian", "Ho ten", "Lop", "Khoa", "Khu", "UID", "Nhiet do (C)", "Do am (%)"]];
+    list.forEach(function (r, i) {
+      var inf = infoOfUID(r.uid);
+      rows.push([i + 1, fmtDateTime(r.timestamp), nameOf(r.uid, r.name), inf.className, inf.facName, inf.areaName, r.uid,
+                 r.temperature == null ? "" : r.temperature,
+                 r.humidity == null ? "" : r.humidity]);
+    });
+  }
+
+  var rg = xRange();
+  var dateSlug = rg.from && rg.to ? (rg.from === rg.to ? rg.from : rg.from + "_den_" + rg.to)
+               : rg.from ? "tu_" + rg.from : rg.to ? "den_" + rg.to : "tat_ca";
+  downloadCSV(rows, (xMode() === "sheet" ? "bang_diem_danh_" : "lich_su_quet_") + slugify(xScopeText()) + "_" + dateSlug + ".csv");
+  closeExport();
+}
+
+function slugify(s) {
+  return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+    .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+
+function downloadCSV(rows, filename) {
+  var csv = rows.map(function (row) {
+    return row.map(function (cell) {
+      return '"' + String(cell).replace(/"/g, '""') + '"';
+    }).join(",");
+  }).join("\r\n");
+
+  // BOM de Excel mo dung tieng Viet
+  var blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+// ---------- Su kien ----------
+$("hostIn").value = cfg.host || "";
+$("authIn").value = cfg.auth || "";
+$("dateIn").value = filterDate;
+
+$("saveCfgBtn").addEventListener("click", function () {
+  cfg.host = normalizeHost($("hostIn").value);
+  cfg.auth = $("authIn").value.trim();
+  $("hostIn").value = cfg.host;
+  saveJSON(LS_CFG, cfg);
+  fetchData();
+  fetchEnv();
+  startStreams();
+});
+
+$("refreshBtn").addEventListener("click", function () { fetchData(); fetchEnv(); });
+
+$("autoChk").addEventListener("change", function () {
+  setAuto(this.checked);
+});
+
+$("dateIn").addEventListener("change", function () {
+  filterDate = this.value;
+  render();
+});
+
+$("allDatesBtn").addEventListener("click", function () {
+  filterDate = "";
+  $("dateIn").value = "";
+  render();
+});
+
+$("searchIn").addEventListener("input", function () {
+  searchText = this.value;
+  renderLog();
+  renderChart();
+});
+
+$("csvBtn").addEventListener("click", openExport);
+$("xArea").addEventListener("change", function () { xArea = this.value; xFac = ""; xClass = ""; renderExportFilters(); });
+$("xFac").addEventListener("change", function () {
+  xFac = this.value; xClass = "";
+  // Chon khoa -> tu dien khu cua khoa do
+  var f = facOf(xFac); if (f && f.area) xArea = f.area;
+  renderExportFilters();
+});
+$("xClass").addEventListener("change", function () {
+  xClass = this.value;
+  var c = classOf(xClass), f = c && facOf(c.faculty);
+  if (c) { xFac = c.faculty || xFac; if (f && f.area) xArea = f.area; }
+  renderExportFilters();
+});
+["xFrom", "xTo"].forEach(function (id) { $(id).addEventListener("change", renderExportSummary); });
+Array.prototype.forEach.call(document.querySelectorAll('input[name="xMode"]'), function (el) {
+  el.addEventListener("change", renderExportSummary);
+});
+$("xGo").addEventListener("click", exportCSV);
+$("xCancel").addEventListener("click", closeExport);
+
+$("clearBtn").addEventListener("click", function () {
+  if (!records.length) { alert("Không có dữ liệu để xoá."); return; }
+  if (confirm("Xoá TOÀN BỘ " + records.length + " bản ghi điểm danh trên Firebase?\nKhông thể hoàn tác.")) {
+    deleteAll();
+  }
+});
+
+// ---------- Dang ky the tu xa: ESP32 vao che do dang ky, cho quet the ----------
+var enrollTimer = null;
+var enrollDeadline = 0;
+
+function showEnroll(html, kind, canCancel) {
+  var box = $("enrollBox");
+  box.hidden = false;
+  box.style.display = "flex";
+  box.style.background = kind === "ok" ? "#ebfbee" : kind === "err" ? "#fff5f5" : "#e7f5ff";
+  box.style.borderColor = kind === "ok" ? "#69db7c" : kind === "err" ? "#ffa8a8" : "#74c0fc";
+  $("enrollMsg").innerHTML = html;
+  $("enrollCancelBtn").textContent = canCancel ? "Huỷ" : "Đóng";
+}
+function hideEnroll() {
+  $("enrollBox").hidden = true;
+  $("enrollBox").style.display = "none";
+}
+function stopEnrollPoll() {
+  if (enrollTimer) clearInterval(enrollTimer);
+  enrollTimer = null;
+}
+
+var enrollClassId = "";
+
+function startRemoteEnroll(name, classId) {
+  enrollClassId = classId || "";
+  if (!device || !device.lastSeen || Date.now() - device.lastSeen > 90000) {
+    if (!confirm("ESP32 có vẻ đang offline (không thấy tín hiệu gần đây).\nVẫn gửi lệnh đăng ký thẻ?")) return;
+  }
+  stopEnrollPoll();
+  showEnroll("Đang gửi lệnh tới ESP32…", "", true);
+  var sentAt = Date.now();
+
+  // Xoa ket qua cu roi moi gui lenh
+  fetch(dbURL("/command/enrollResult.json"), { method: "DELETE" })
+    .then(function () {
+      return fetch(dbURL("/command/enroll.json"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name, "class": enrollClassId, at: { ".sv": "timestamp" } })
+      });
+    })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      enrollDeadline = Date.now() + 75000;
+      showEnroll("📡 Đã gửi lệnh. Khi LCD hiện <b>CHE DO DANG KY</b>, hãy <b>quẹt thẻ</b> cho <b>" +
+                 esc(name) + "</b>…", "", true);
+      enrollTimer = setInterval(function () { pollEnrollResult(name, sentAt); }, 1000);
+    })
+    .catch(function (err) {
+      showEnroll("Gửi lệnh thất bại: " + esc(err.message), "err", false);
+    });
+}
+
+function pollEnrollResult(name, sentAt) {
+  if (Date.now() > enrollDeadline) {
+    stopEnrollPoll();
+    fetch(dbURL("/command/enroll.json"), { method: "DELETE" });
+    showEnroll("⏱ Hết thời gian chờ. ESP32 không phản hồi hoặc chưa quẹt thẻ — thử lại.", "err", false);
+    return;
+  }
+  // Lenh van con tren Firebase sau 6s = ESP32 chua nhan (offline / mat mang)
+  fetch(dbURL("/command.json"))
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (cmd) {
+      if (!enrollTimer) return;
+      cmd = cmd || {};
+      if (cmd.enroll && Date.now() - sentAt > 6000) {
+        showEnroll("⏳ ESP32 chưa nhận lệnh — kiểm tra board có đang bật và có WiFi…", "", true);
+      } else if (!cmd.enroll && !cmd.enrollResult) {
+        var left = Math.max(0, Math.round((enrollDeadline - Date.now()) / 1000));
+        showEnroll("🟦 ESP32 đang chờ quẹt thẻ cho <b>" + esc(name) + "</b> — quẹt thẻ lên đầu đọc (" + left + "s)", "", true);
+      }
+      var r = cmd.enrollResult;
+      if (!r || !r.at || r.at < sentAt - 60000) return;
+      stopEnrollPoll();
+      if (r.res === "added") {
+        showEnroll("✅ Đã thêm <b>" + esc(r.name) + "</b>" + (enrollClassId ? " vào lớp <b>" + esc(classLabel(enrollClassId)) + "</b>" : "") +
+                   " — thẻ " + fmtUID(r.uid), "ok", false);
+        $("newName").value = "";
+        if (enrollClassId) { setStudentClass(r.uid, enrollClassId); return; }
+      } else if (r.res === "exists") {
+        showEnroll("⚠️ Thẻ " + fmtUID(r.uid) + " đã thuộc về <b>" + esc(r.name) +
+                   "</b>. Muốn đổi tên thì bấm vào tên trong bảng.", "err", false);
+      } else if (r.res === "full") {
+        showEnroll("❌ Danh sách trên ESP32 đã đầy.", "err", false);
+      } else if (r.res === "timeout") {
+        showEnroll("⏱ ESP32 hết thời gian chờ (60s) mà chưa có thẻ nào được quẹt.", "err", false);
+      } else {
+        showEnroll("Đã huỷ đăng ký thẻ.", "", false);
+      }
+      fetchData();
+    })
+    .catch(function () {});
+}
+
+$("enrollCancelBtn").addEventListener("click", function () {
+  if (enrollTimer) {
+    stopEnrollPoll();
+    // Lenh chua toi ESP -> xoa; da toi -> gui lenh huy
+    fetch(dbURL("/command/enroll.json"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stop: true })
+    });
+  }
+  hideEnroll();
+});
+
+// Lay ten + lop tu form them SV; thieu thi hoi
+function readNewStudent() {
+  var name = $("newName").value.trim();
+  if (!name) { alert("Nhập họ tên sinh viên trước."); $("newName").focus(); return null; }
+  var cid = $("newClass").value;
+  if (!cid && classIds().length &&
+      !confirm("Chưa chọn lớp. Vẫn thêm sinh viên mà chưa xếp lớp?")) { $("newClass").focus(); return null; }
+  return { name: name, classId: cid };
+}
+
+$("addStuBtn").addEventListener("click", function () {
+  var n = readNewStudent();
+  if (n) startRemoteEnroll(n.name, n.classId);
+});
+
+$("addManualBtn").addEventListener("click", function () {
+  var n = readNewStudent();
+  if (!n) return;
+  var name = n.name;
+
+  var uid = prompt("UID thẻ (xem trong Serial Monitor, dạng A3 2B 1C 4D):");
+  if (!uid) return;
+
+  var key = normUID(uid);
+  if (!key) return;
+  saveStudent(key, name.trim()).then(function () {
+    $("newName").value = "";
+    if (n.classId) return setStudentClass(key, n.classId);
+  });
+});
+
+// ---------- Bo loc Khu / Khoa / Lop ----------
+$("fArea").addEventListener("change", function () {
+  fArea = this.value;
+  var f = facOf(fFac);
+  if (fFac && (!f || (fArea && f.area !== fArea))) fFac = "";
+  if (fClass && fClass !== "__none") {
+    var c = classOf(fClass), cf = c ? facOf(c.faculty) : null;
+    if (!c || (fFac && c.faculty !== fFac) || (fArea && (!cf || cf.area !== fArea))) fClass = "";
+  }
+  render();
+});
+$("fFac").addEventListener("change", function () {
+  fFac = this.value;
+  if (fFac) fArea = (facOf(fFac) || {}).area || fArea;
+  if (fClass && fClass !== "__none") {
+    var c = classOf(fClass);
+    if (!c || (fFac && c.faculty !== fFac)) fClass = "";
+  }
+  render();
+});
+$("fClass").addEventListener("change", function () {
+  fClass = this.value;
+  if (fClass && fClass !== "__none") {
+    var c = classOf(fClass), f = c ? facOf(c.faculty) : null;
+    fFac = c ? c.faculty : "";
+    fArea = f ? f.area : "";
+  }
+  render();
+});
+$("fResetBtn").addEventListener("click", function () {
+  fArea = fFac = fClass = "";
+  render();
+});
+
+// ---------- Them / sua / xoa Khu, Khoa, Lop ----------
+function orgSave(path, value) {
+  return dbPut(path, value).then(fetchData).catch(function (err) { alert("Lưu thất bại: " + err.message); });
+}
+
+$("areaAddBtn").addEventListener("click", function () {
+  var name = $("areaName").value.trim();
+  if (!name) { $("areaName").focus(); return; }
+  $("areaName").value = "";
+  orgSave("/org/areas/" + newId("a"), name);
+});
+$("facAddBtn").addEventListener("click", function () {
+  var name = $("facName").value.trim();
+  var area = $("facArea").value;
+  if (!name) { $("facName").focus(); return; }
+  if (!area) { alert("Chọn khu cho khoa này (tạo khu trước nếu chưa có)."); $("facArea").focus(); return; }
+  $("facName").value = "";
+  orgSave("/org/faculties/" + newId("f"), { name: name, area: area });
+});
+$("classAddBtn").addEventListener("click", function () {
+  var name = $("className").value.trim();
+  var fac = $("classFac").value;
+  if (!name) { $("className").focus(); return; }
+  if (!fac) { alert("Chọn khoa cho lớp này (tạo khoa trước nếu chưa có)."); $("classFac").focus(); return; }
+  $("className").value = "";
+  orgSave("/org/classes/" + newId("c"), { name: name, faculty: fac });
+});
+["areaName", "facName", "className"].forEach(function (id) {
+  $(id).addEventListener("keydown", function (e) {
+    if (e.key === "Enter") $(id.replace("Name", "AddBtn")).click();
+  });
+});
+
+function editOrg(kind, id) {
+  if (kind === "area") {
+    var n = prompt("Tên khu:", areaName(id));
+    if (n && n.trim()) orgSave("/org/areas/" + id, n.trim());
+  } else if (kind === "fac") {
+    var f = facOf(id);
+    var fn = prompt("Tên khoa:", f.name);
+    if (fn && fn.trim()) orgSave("/org/faculties/" + id, { name: fn.trim(), area: f.area || "" });
+  } else {
+    var c = classOf(id);
+    var cn = prompt("Tên lớp:", c.name);
+    if (cn && cn.trim()) orgSave("/org/classes/" + id, { name: cn.trim(), faculty: c.faculty || "" });
+  }
+}
+
+function deleteOrg(kind, id) {
+  if (kind === "area") {
+    var nf = facIds().filter(function (f) { return facOf(f).area === id; }).length;
+    if (nf) { alert("Khu này còn " + nf + " khoa. Xoá hoặc chuyển các khoa đó trước."); return; }
+    if (confirm('Xoá khu "' + areaName(id) + '"?')) orgDelete("/org/areas/" + id);
+  } else if (kind === "fac") {
+    var nc = classIds().filter(function (c) { return classOf(c).faculty === id; }).length;
+    if (nc) { alert("Khoa này còn " + nc + " lớp. Xoá các lớp đó trước."); return; }
+    if (confirm('Xoá khoa "' + facOf(id).name + '"?')) orgDelete("/org/faculties/" + id);
+  } else {
+    var uids = Object.keys(stuClass).filter(function (u) { return stuClass[u] === id; });
+    var msg = 'Xoá lớp "' + classOf(id).name + '"?';
+    if (uids.length) msg += "\n" + uids.length + " sinh viên của lớp sẽ thành \"Chưa xếp lớp\" (không bị xoá).";
+    if (!confirm(msg)) return;
+    Promise.all(uids.map(function (u) { return dbDelete("/studentClass/" + encodeURIComponent(u)); }))
+      .then(function () { return orgDelete("/org/classes/" + id); });
+    if (fClass === id) fClass = "";
+  }
+}
+function orgDelete(path) {
+  return dbDelete(path).then(fetchData).catch(function (err) { alert("Xoá thất bại: " + err.message); });
+}
+
+// Doi lop cua SV ngay trong bang
+document.addEventListener("change", function (e) {
+  var uid = e.target.getAttribute && e.target.getAttribute("data-stu-class");
+  if (uid) setStudentClass(uid, e.target.value);
+});
+
+document.addEventListener("click", function (e) {
+  var get = function (attr) {
+    return e.target.getAttribute && e.target.getAttribute(attr);
+  };
+
+  var editUid = get("data-edit-stu");
+  if (editUid) {
+    var current = nameOf(editUid, "");
+    var next = prompt("Họ tên cho thẻ " + fmtUID(editUid) + ":", isAutoName(current) ? "" : current);
+    if (next && next.trim() && next.trim() !== current) saveStudent(editUid, next.trim());
+    return;
+  }
+
+  var delUid = get("data-del-stu");
+  if (delUid) {
+    if (confirm('Xoá sinh viên "' + nameOf(delUid, delUid) + '" khỏi danh sách?\n' +
+                "ESP32 sẽ không nhận thẻ này nữa.")) {
+      deleteStudent(delUid);
+    }
+    return;
+  }
+
+  var rec = get("data-del-rec");
+  if (rec) {
+    if (confirm("Xoá bản ghi điểm danh này trên Firebase?")) deleteRecord(rec);
+    return;
+  }
+
+  var pick = get("data-pick-class");
+  if (pick) {
+    $("fClass").value = pick;
+    $("fClass").dispatchEvent(new Event("change"));
+    return;
+  }
+
+  var oe = get("data-org-edit");
+  if (oe) { editOrg(oe, get("data-id")); return; }
+  var od = get("data-org-del");
+  if (od) { deleteOrg(od, get("data-id")); return; }
+});
+
+// ====================================================================
+//  MOI TRUONG PHONG HOC (DHT22)
+//   envConfig          = {tMin, tMax, hMin, hMax, alarm}   dashboard ghi, ESP32 doc
+//   envLog/<epoch s>   = {t, h, hi}                        ESP32 ghi 5 phut/lan
+//   envAlerts/<push>   = {kind, state, t, h, ts}           ESP32 ghi khi vuot nguong
+// ====================================================================
+var ENV_DEFAULT = { tMin: 18, tMax: 32, hMin: 40, hMax: 80, alarm: true };   // QCVN 26:2016/BYT
+var envCfg = Object.assign({}, ENV_DEFAULT);
+var envLog = [];          // [{ts(ms), t, h, hi}] tang dan theo thoi gian
+var envAlerts = [];       // moi nhat truoc
+var envRangeH = 24;
+var envFormDirty = false;
+var envTimer = null;
+
+var ALERT_TEXT = {
+  hot:    { start: "Quá nóng",          end: "Hết quá nóng" },
+  cold:   { start: "Quá lạnh",          end: "Hết quá lạnh" },
+  humid:  { start: "Độ ẩm quá cao",     end: "Độ ẩm trở lại bình thường" },
+  dry:    { start: "Không khí quá khô", end: "Độ ẩm trở lại bình thường" },
+  sensor: { start: "Lỗi cảm biến DHT22", end: "Cảm biến đọc lại được" }
+};
+
+function fetchEnv() {
+  if (!cfg.host) return Promise.resolve();
+  var since = Math.floor(Date.now() / 1000) - envRangeH * 3600;
+  var q = function (s) { return encodeURIComponent('"' + s + '"'); };
+  return Promise.all([
+    getNode("/envLog", "orderBy=" + q("$key") + "&startAt=" + q(since) + "&limitToLast=2100"),
+    getNode("/envAlerts", "orderBy=" + q("$key") + "&limitToLast=30")
+  ]).then(function (v) {
+    var log = v[0] || {};
+    envLog = Object.keys(log).map(function (k) {
+      var p = log[k] || {};
+      return { ts: Number(k) * 1000, t: p.t, h: p.h, hi: p.hi };
+    }).filter(function (p) { return p.ts > 0; })
+      .sort(function (a, b) { return a.ts - b.ts; });
+
+    var al = v[1] || {};
+    envAlerts = Object.keys(al).map(function (k) { return al[k] || {}; })
+      .sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    renderEnv();
+  }).catch(function () { /* loi da hien o thanh trang thai cua fetchData */ });
+}
+
+function isNum(v) { return v !== null && v !== undefined && v !== "" && !isNaN(v); }
+
+// Muc hien tai: uu tien trang thai ESP32 tinh (co tre), firmware cu thi tu so voi nguong
+function envNowStatus() {
+  var d = device || {};
+  var s = { online: deviceOnline(), t: d.temperature, h: d.humidity, hi: d.heatIndex,
+            sensorErr: d.dhtOk === false, tS: 0, hS: 0 };
+  if (!s.online) return s;
+  if (d.tState !== undefined) { s.tS = d.tState; s.hS = d.hState; }
+  else {
+    if (isNum(s.t)) s.tS = s.t > envCfg.tMax ? 1 : s.t < envCfg.tMin ? -1 : 0;
+    if (isNum(s.h)) s.hS = s.h > envCfg.hMax ? 1 : s.h < envCfg.hMin ? -1 : 0;
+  }
+  s.alert = s.sensorErr || s.tS !== 0 || s.hS !== 0;
+  return s;
+}
+
+// Muc nhiet do cam nhan theo NOAA (heat index)
+function heatLevel(hi) {
+  if (!isNum(hi)) return "";
+  if (hi < 27) return "dễ chịu";
+  if (hi < 32) return "cần chú ý — dễ mệt nếu ngồi lâu";
+  if (hi < 41) return "rất cần chú ý — dễ say nóng, chuột rút";
+  return "nguy hiểm — nguy cơ sốc nhiệt";
+}
+
+function renderEnv() {
+  renderEnvNow();
+  renderEnvForm();
+  renderEnvCharts();
+  renderEnvAlerts();
+}
+
+function renderEnvNow() {
+  var s = envNowStatus();
+  var pill, advice = [];
+
+  if (!s.online) {
+    pill = '<span class="pill off">○ Không có số liệu trực tiếp (ESP32 offline)</span>';
+  } else if (s.sensorErr) {
+    pill = '<span class="pill no">⚠ Lỗi cảm biến</span>';
+    advice.push("Kiểm tra dây DATA (G13), nguồn 3.3V/GND và điện trở kéo lên 4.7kΩ của DHT22.");
+  } else if (s.alert) {
+    var parts = [];
+    if (s.tS > 0) { parts.push("quá nóng"); advice.push("Bật quạt / điều hoà, mở cửa cho thoáng."); }
+    if (s.tS < 0) { parts.push("quá lạnh"); advice.push("Tắt bớt điều hoà, đóng cửa sổ."); }
+    if (s.hS > 0) { parts.push("độ ẩm cao"); advice.push("Mở cửa thông gió hoặc bật chế độ hút ẩm (Dry) của điều hoà."); }
+    if (s.hS < 0) { parts.push("không khí khô"); advice.push("Tắt bớt điều hoà, dùng máy tạo ẩm hoặc đặt chậu nước trong phòng."); }
+    pill = '<span class="pill no">⚠ Cảnh báo: ' + esc(parts.join(", ")) + "</span>";
+  } else {
+    pill = '<span class="pill ok">✓ Trong ngưỡng thoải mái</span>';
+  }
+
+  var hl = s.online ? heatLevel(s.hi) : "";
+  if (s.online && !s.alert && isNum(s.hi) && s.hi >= 32) {
+    pill = '<span class="pill warn">! Oi bức</span>';
+    advice.push("Nhiệt độ cảm nhận cao do độ ẩm lớn — nên tăng thông gió.");
+  }
+
+  $("envNow").innerHTML =
+    '<h3 class="envh">Hiện tại ' + (s.online ? '<span style="font-weight:400;color:#868e96;font-size:13px">· cập nhật ' +
+      esc(fmtTime(device.lastSeen)) + "</span>" : "") + "</h3>" +
+    pill +
+    '<div class="envnow">' +
+      '<div><div class="lbl">Nhiệt độ</div><div class="big">' + (s.online ? num(s.t, "°C") : "—") + "</div></div>" +
+      '<div><div class="lbl">Độ ẩm</div><div class="mid">' + (s.online ? num(s.h, "%") : "—") + "</div></div>" +
+      '<div><div class="lbl">Cảm nhận như</div><div class="mid">' + (s.online ? num(s.hi, "°C") : "—") + "</div></div>" +
+    "</div>" +
+    (hl ? '<div style="font-size:14px;color:#495057">Mức nóng cảm nhận: <strong>' + esc(hl) + "</strong></div>" : "") +
+    '<div style="font-size:13px;color:#868e96;margin-top:4px">Ngưỡng: ' + num(envCfg.tMin) + "–" + num(envCfg.tMax) +
+      " °C · " + num(envCfg.hMin) + "–" + num(envCfg.hMax) + " %" + (envCfg.alarm ? " · có còi báo" : " · tắt còi") + "</div>" +
+    (advice.length ? '<ul class="advice">' + advice.map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>" : "");
+}
+
+function renderEnvForm() {
+  if (envFormDirty) return;           // dang sua -> khong ghi de chu nguoi dung
+  $("tMinIn").value = envCfg.tMin;
+  $("tMaxIn").value = envCfg.tMax;
+  $("hMinIn").value = envCfg.hMin;
+  $("hMaxIn").value = envCfg.hMax;
+  $("alarmIn").checked = !!envCfg.alarm;
+}
+
+function saveEnvCfg() {
+  var c = {
+    tMin: parseFloat($("tMinIn").value), tMax: parseFloat($("tMaxIn").value),
+    hMin: parseFloat($("hMinIn").value), hMax: parseFloat($("hMaxIn").value),
+    alarm: $("alarmIn").checked
+  };
+  var msg = $("envSaveMsg");
+  if ([c.tMin, c.tMax, c.hMin, c.hMax].some(function (v) { return isNaN(v); })) { msg.textContent = "Nhập đủ 4 ngưỡng."; return; }
+  if (c.tMin >= c.tMax) { msg.textContent = "Nhiệt độ thấp nhất phải nhỏ hơn cao nhất."; return; }
+  if (c.hMin >= c.hMax) { msg.textContent = "Độ ẩm thấp nhất phải nhỏ hơn cao nhất."; return; }
+  if (c.tMin < -40 || c.tMax > 80 || c.hMin < 0 || c.hMax > 100) { msg.textContent = "Ngoài khoảng đo của DHT22 (-40–80 °C, 0–100 %)."; return; }
+  msg.textContent = "Đang lưu…";
+  dbPut("/envConfig", c).then(function () {
+    envCfg = c;
+    envFormDirty = false;
+    msg.textContent = "Đã lưu " + fmtTime(Date.now()) + " — ESP32 áp dụng trong ≤ 10 giây.";
+    renderEnv();
+  }).catch(function (err) { msg.textContent = "Lưu thất bại: " + err.message; });
+}
+
+function renderEnvAlerts() {
+  if (!envAlerts.length) {
+    setHTML($("alertBody"), '<tr><td colspan="4" class="empty">Chưa có cảnh báo nào</td></tr>');
+    return;
+  }
+  setHTML($("alertBody"), envAlerts.map(function (a) {
+    var txt = (ALERT_TEXT[a.kind] || { start: a.kind, end: a.kind })[a.state === "end" ? "end" : "start"];
+    var pill = a.state === "end" ? '<span class="pill ok">✓ ' + esc(txt) + "</span>"
+                                 : '<span class="pill no">⚠ ' + esc(txt) + "</span>";
+    return "<tr><td>" + esc(a.ts ? fmtDateTime(a.ts) : "—") + "</td><td>" + pill + "</td>" +
+      '<td class="num">' + num(a.t, " °C") + '</td><td class="num">' + num(a.h, " %") + "</td></tr>";
+  }).join(""));
+}
+
+function renderEnvCharts() {
+  var segBtns = document.querySelectorAll("#envRange button");
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].className = Number(segBtns[i].getAttribute("data-range")) === envRangeH ? "on" : "";
+  }
+
+  var now = Date.now(), from = now - envRangeH * 3600000;
+  var pts = envLog.filter(function (p) { return p.ts >= from; });
+
+  lineChart($("tChart"), pts, "t", from, now, envCfg.tMin, envCfg.tMax, "°C", "#e8590c");
+  lineChart($("hChart"), pts, "h", from, now, envCfg.hMin, envCfg.hMax, "%", "#1971c2");
+
+  // Tom tat: min / max / trung binh + % thoi gian trong nguong
+  var sum = function (key, lo, hi, unit) {
+    var v = pts.map(function (p) { return p[key]; }).filter(isNum);
+    if (!v.length) return "";
+    var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v);
+    var avg = v.reduce(function (a, b) { return a + b; }, 0) / v.length;
+    var inR = v.filter(function (x) { return x >= lo && x <= hi; }).length;
+    return num(mn) + "–" + num(mx) + " " + unit + " (TB " + num(avg) + ", " + Math.round(inR / v.length * 100) + "% thời gian trong ngưỡng)";
+  };
+  var st = sum("t", envCfg.tMin, envCfg.tMax, "°C"), sh = sum("h", envCfg.hMin, envCfg.hMax, "%");
+  $("envSummary").textContent = st ? "Nhiệt độ " + st + " · Độ ẩm " + sh : "";
+}
+
+// Bieu do duong 1 chuoi so lieu (SVG), dai xanh = vung trong nguong, re chuot xem gia tri
+function lineChart(box, pts, key, from, to, lo, hi, unit, color) {
+  var data = pts.filter(function (p) { return isNum(p[key]); });
+  if (!data.length) {
+    setHTML(box, '<div class="empty">Chưa có dữ liệu trong khoảng này — ESP32 cần WiFi + giờ NTP để lưu lịch sử.</div>');
+    return;
+  }
+
+  var W = Math.max(box.clientWidth, 300), H = box.clientHeight || 170;
+  var m = { l: 40, r: 10, t: 8, b: 22 };
+  var vals = data.map(function (p) { return Number(p[key]); });
+  var yMin = Math.min(lo, Math.min.apply(null, vals)), yMax = Math.max(hi, Math.max.apply(null, vals));
+  var pad = Math.max((yMax - yMin) * 0.12, 1);
+  yMin = Math.floor(yMin - pad); yMax = Math.ceil(yMax + pad);
+
+  var X = function (ts) { return m.l + (ts - from) / (to - from) * (W - m.l - m.r); };
+  var Y = function (v) { return m.t + (yMax - v) / (yMax - yMin) * (H - m.t - m.b); };
+
+  var svg = '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none">';
+
+  // Luoi + nhan truc Y (4 vach)
+  for (var i = 0; i <= 4; i++) {
+    var v = yMin + (yMax - yMin) * i / 4, y = Y(v);
+    svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y + '" y2="' + y + '" stroke="#f1f3f5"/>' +
+      '<text x="' + (m.l - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#868e96" text-anchor="end">' + Math.round(v) + "</text>";
+  }
+
+  // Dai trong nguong + vach nguong
+  svg += '<rect x="' + m.l + '" y="' + Y(hi) + '" width="' + (W - m.l - m.r) + '" height="' + Math.max(0, Y(lo) - Y(hi)) +
+    '" fill="#2f9e44" fill-opacity=".08"/>';
+  [lo, hi].forEach(function (b) {
+    svg += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + Y(b) + '" y2="' + Y(b) +
+      '" stroke="#2f9e44" stroke-opacity=".55" stroke-dasharray="4 4"/>';
+  });
+
+  // Nhan truc X: 24h -> moi 3 gio; 7 ngay -> moi ngay
+  var stepH = envRangeH <= 24 ? 3 : 24;
+  var t0 = new Date(from); t0.setMinutes(0, 0, 0);
+  if (stepH === 24) t0.setHours(0); else t0.setHours(Math.ceil(t0.getHours() / stepH) * stepH);
+  for (var tt = t0.getTime(); tt <= to; tt += stepH * 3600000) {
+    if (tt < from) continue;
+    var d = new Date(tt);
+    var lab = stepH === 24 ? d.getDate() + "/" + (d.getMonth() + 1) : String(d.getHours()).padStart(2, "0") + ":00";
+    svg += '<text x="' + X(tt) + '" y="' + (H - 6) + '" font-size="11" fill="#868e96" text-anchor="middle">' + lab + "</text>";
+  }
+
+  // Duong so lieu: ngat net khi mat du lieu > 15 phut (board tat / mat mang)
+  var path = "", prev = null;
+  data.forEach(function (p) {
+    path += (prev && p.ts - prev.ts <= 15 * 60000 ? "L" : "M") + X(p.ts).toFixed(1) + " " + Y(p[key]).toFixed(1);
+    prev = p;
+  });
+  svg += '<path d="' + path + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+
+  // Diem moi nhat
+  var last = data[data.length - 1];
+  svg += '<circle cx="' + X(last.ts) + '" cy="' + Y(last[key]) + '" r="4" fill="' + color + '" stroke="#fff" stroke-width="2"/>';
+
+  // Lop re chuot: vach doc + diem + tooltip
+  svg += '<line class="xh" y1="' + m.t + '" y2="' + (H - m.b) + '" stroke="#adb5bd" stroke-width="1" style="display:none"/>' +
+    '<circle class="xp" r="4" fill="' + color + '" stroke="#fff" stroke-width="2" style="display:none"/>' +
+    '<rect x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '" fill="transparent" class="hit"/>';
+  svg += "</svg>";
+  if (box._svg === svg && box.querySelector("svg")) return;   // khong doi -> giu nguyen, khong nhay
+  box._svg = svg;
+  box._html = null;
+  box.innerHTML = svg + '<div class="tip"></div>';
+
+  var el = box.querySelector("svg"), hit = el.querySelector(".hit"), xh = el.querySelector(".xh"),
+      xp = el.querySelector(".xp"), tip = box.querySelector(".tip");
+  // pointer = ca chuot lan cham tay (dien thoai: cham vao bieu do de xem gia tri)
+  var onMove = function (e) {
+    var r = el.getBoundingClientRect();
+    var sx = (e.clientX - r.left) * W / r.width;
+    var ts = from + (sx - m.l) / (W - m.l - m.r) * (to - from);
+    var best = data[0];
+    data.forEach(function (p) { if (Math.abs(p.ts - ts) < Math.abs(best.ts - ts)) best = p; });
+    var px = X(best.ts), py = Y(best[key]);
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.style.display = "";
+    xp.setAttribute("cx", px); xp.setAttribute("cy", py); xp.style.display = "";
+    var out = best[key] > hi ? " · vượt ngưỡng trên" : best[key] < lo ? " · dưới ngưỡng" : "";
+    var extra = key === "t" ? (isNum(best.h) ? "Độ ẩm " + num(best.h, "%") : "") + (isNum(best.hi) ? " · cảm nhận " + num(best.hi, "°C") : "")
+                            : (isNum(best.t) ? "Nhiệt độ " + num(best.t, "°C") : "");
+    tip.innerHTML = "<strong>" + num(best[key], " " + unit) + "</strong>" + esc(out) + "<br>" +
+      esc(fmtDateTime(best.ts)) + (extra ? "<br>" + esc(extra) : "");
+    tip.style.display = "block";
+    // Giu tooltip trong khung (man hinh hep: diem o sat mep trai/phai)
+    var half = tip.offsetWidth / 2, cx = px * r.width / W;
+    tip.style.left = Math.min(Math.max(cx, half), r.width - half) + "px";
+    tip.style.top = (py * r.height / H - 8) + "px";
+  };
+  hit.addEventListener("pointermove", onMove);
+  hit.addEventListener("pointerdown", onMove);
+  hit.addEventListener("pointerleave", function () {
+    xh.style.display = "none"; xp.style.display = "none"; tip.style.display = "none";
+  });
+}
+
+["tMinIn", "tMaxIn", "hMinIn", "hMaxIn", "alarmIn"].forEach(function (id) {
+  $(id).addEventListener("input", function () { envFormDirty = true; $("envSaveMsg").textContent = "Chưa lưu"; });
+});
+$("envSaveBtn").addEventListener("click", saveEnvCfg);
+$("envDefaultBtn").addEventListener("click", function () {
+  envFormDirty = true;
+  $("tMinIn").value = ENV_DEFAULT.tMin; $("tMaxIn").value = ENV_DEFAULT.tMax;
+  $("hMinIn").value = ENV_DEFAULT.hMin; $("hMaxIn").value = ENV_DEFAULT.hMax;
+  $("alarmIn").checked = ENV_DEFAULT.alarm;
+  $("envSaveMsg").textContent = "Bấm Lưu ngưỡng để áp dụng";
+});
+$("envRange").addEventListener("click", function (e) {
+  var r = e.target.getAttribute && e.target.getAttribute("data-range");
+  if (!r) return;
+  envRangeH = Number(r);
+  renderEnvCharts();
+  fetchEnv();
+});
+window.addEventListener("resize", function () { renderEnvCharts(); });
+
+// ---------- Tab ----------
+var TAB_FILTER = { overview: true, students: true, history: true };
+function showTab(name) {
+  if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = "overview";
+  document.querySelectorAll(".tab").forEach(function (t) { t.hidden = t.getAttribute("data-tab") !== name; });
+  document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+  $("filterBar").hidden = !TAB_FILTER[name];
+  $("filterBar").style.display = TAB_FILTER[name] ? "" : "none";
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "env") renderEnvCharts();      // bieu do can do rong that, tab an thi rong = 0
+}
+$("tabs").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.getAttribute("data-tab"));
+});
+showTab(location.hash.slice(1) || "overview");
+
+function setAuto(on) {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (envTimer) { clearInterval(envTimer); envTimer = null; }
+  if (on) {
+    timer = setInterval(fetchData, 10000);   // du phong; cap nhat chinh qua stream
+    envTimer = setInterval(fetchEnv, 60000);
+  }
+}
+
+setAuto(true);
+fetchData();
+fetchEnv();
+startStreams();
+</script>
+</body>
+</html>

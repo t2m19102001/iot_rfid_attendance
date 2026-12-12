@@ -11,3 +11,6 @@ firmware_windows/*.bin
 .DS_Store
 __MACOSX/
 Thumbs.db
+
+# Cache cua Firebase CLI khi deploy hosting
+.firebase/

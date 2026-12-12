@@ -9,22 +9,22 @@
     {
       "type": "wokwi-esp32-devkit-v1",
       "id": "esp",
-      "top": 180,
-      "left": 140,
+      "top": 380,
+      "left": 300,
       "attrs": {}
     },
     {
       "type": "board-mfrc522",
       "id": "rfid1",
-      "top": 0,
-      "left": 280,
+      "top": 60,
+      "left": 620,
       "attrs": {}
     },
     {
       "type": "wokwi-lcd1602",
       "id": "lcd1",
-      "top": 0,
-      "left": 580,
+      "top": 290,
+      "left": 620,
       "attrs": {
         "pins": "i2c"
       }
@@ -32,8 +32,8 @@
     {
       "type": "wokwi-buzzer",
       "id": "bz1",
-      "top": 280,
-      "left": 280,
+      "top": 440,
+      "left": 840,
       "attrs": {
         "volume": "0.1"
       }
@@ -41,17 +41,18 @@
     {
       "type": "wokwi-led",
       "id": "led_green",
-      "top": 280,
-      "left": 400,
+      "top": 438,
+      "left": 715,
       "attrs": {
-        "color": "green"
+        "color": "green",
+        "flip": "1"
       }
     },
     {
       "type": "wokwi-resistor",
       "id": "r1",
-      "top": 284,
-      "left": 460,
+      "top": 474.35,
+      "left": 650,
       "attrs": {
         "value": "220"
       }
@@ -59,17 +60,18 @@
     {
       "type": "wokwi-led",
       "id": "led_red",
-      "top": 340,
-      "left": 400,
+      "top": 498,
+      "left": 715,
       "attrs": {
-        "color": "red"
+        "color": "red",
+        "flip": "1"
       }
     },
     {
       "type": "wokwi-resistor",
       "id": "r2",
-      "top": 344,
-      "left": 460,
+      "top": 534.35,
+      "left": 650,
       "attrs": {
         "value": "220"
       }
@@ -77,15 +79,15 @@
     {
       "type": "wokwi-dht22",
       "id": "dht1",
-      "top": 180,
-      "left": 580,
+      "top": 260,
+      "left": 130,
       "attrs": {}
     },
     {
       "type": "wokwi-resistor",
       "id": "r3",
-      "top": 184,
-      "left": 680,
+      "top": 474.35,
+      "left": 90,
       "attrs": {
         "value": "4700"
       }
@@ -93,148 +95,246 @@
   ],
   "connections": [
     [
-      "esp:3V3",
-      "rfid1:3.3V",
-      "red",
-      []
-    ],
-    [
-      "esp:GND.1",
-      "rfid1:GND",
-      "black",
-      []
-    ],
-    [
-      "esp:D5",
-      "rfid1:SDA",
-      "green",
-      []
-    ],
-    [
-      "esp:D18",
-      "rfid1:SCK",
-      "yellow",
-      []
-    ],
-    [
       "esp:D23",
       "rfid1:MOSI",
       "blue",
-      []
+      [
+        "h188.7",
+        "v-284.3"
+      ]
     ],
     [
       "esp:D19",
       "rfid1:MISO",
       "orange",
-      []
+      [
+        "h178.7",
+        "v-322.8"
+      ]
+    ],
+    [
+      "esp:D18",
+      "rfid1:SCK",
+      "yellow",
+      [
+        "h168.7",
+        "v-351.7"
+      ]
+    ],
+    [
+      "esp:D5",
+      "rfid1:SDA",
+      "green",
+      [
+        "h158.7",
+        "v-370.8"
+      ]
     ],
     [
       "esp:D4",
       "rfid1:RST",
       "purple",
-      []
-    ],
-    [
-      "esp:3V3",
-      "lcd1:VCC",
-      "red",
-      []
+      [
+        "h148.7",
+        "v-341.6"
+      ]
     ],
     [
       "esp:GND.1",
-      "lcd1:GND",
+      "rfid1:GND",
       "black",
-      []
+      [
+        "h18.7",
+        "v-299",
+        "h120",
+        "v-81.3"
+      ]
     ],
     [
-      "esp:D21",
-      "lcd1:SDA",
-      "green",
-      []
+      "esp:3V3",
+      "rfid1:3.3V",
+      "red",
+      [
+        "h28.7",
+        "v-298.5",
+        "h100",
+        "v-72"
+      ]
     ],
     [
       "esp:D22",
       "lcd1:SCL",
       "yellow",
-      []
+      [
+        "h198.7",
+        "v-63.5"
+      ]
     ],
     [
-      "esp:D15",
-      "bz1:1",
-      "orange",
-      []
+      "esp:D21",
+      "lcd1:SDA",
+      "green",
+      [
+        "h208.7",
+        "v-101.9"
+      ]
     ],
     [
       "esp:GND.1",
-      "bz1:2",
+      "lcd1:GND",
       "black",
-      []
+      [
+        "h38.7",
+        "v-229",
+        "h165",
+        "v22"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "lcd1:VCC",
+      "red",
+      [
+        "h48.7",
+        "v-228.5",
+        "h145",
+        "v21.5"
+      ]
     ],
     [
       "esp:D2",
       "r1:1",
       "green",
-      []
+      [
+        "h223.7",
+        "v-30.4"
+      ]
     ],
     [
       "r1:2",
       "led_green:A",
       "green",
-      []
+      [
+        "h21.2"
+      ]
     ],
     [
       "led_green:C",
       "esp:GND.1",
       "black",
-      []
+      [
+        "v12",
+        "h25",
+        "v88",
+        "h-350",
+        "v-51"
+      ]
     ],
     [
       "esp:D14",
       "r2:1",
       "red",
-      []
+      [
+        "h-20",
+        "v100",
+        "h350",
+        "v-60"
+      ]
     ],
     [
       "r2:2",
       "led_red:A",
       "red",
-      []
+      [
+        "h21.2"
+      ]
     ],
     [
       "led_red:C",
       "esp:GND.1",
       "black",
-      []
+      [
+        "v20",
+        "h25",
+        "v20",
+        "h-350",
+        "v-51"
+      ]
     ],
     [
-      "esp:3V3",
-      "dht1:VCC",
-      "red",
-      []
+      "esp:D15",
+      "bz1:1",
+      "orange",
+      [
+        "h88.7",
+        "v95.5",
+        "h377"
+      ]
     ],
     [
       "esp:GND.1",
-      "dht1:GND",
+      "bz1:2",
       "black",
-      []
+      [
+        "h78.7",
+        "v101",
+        "h397"
+      ]
+    ],
+    [
+      "dht1:SDA",
+      "r3:2",
+      "green",
+      [
+        "v80.1",
+        "h4.3",
+        "v25",
+        "h-10"
+      ]
     ],
     [
       "esp:D13",
-      "dht1:SDA",
-      "green",
-      []
-    ],
-    [
-      "dht1:SDA",
-      "r3:1",
-      "green",
-      []
-    ],
-    [
       "r3:2",
-      "esp:3V3",
+      "green",
+      [
+        "h-35",
+        "v-39.5"
+      ]
+    ],
+    [
+      "dht1:VCC",
+      "r3:1",
       "red",
-      []
+      [
+        "v65.1",
+        "h-70",
+        "v40",
+        "h15"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "r3:1",
+      "red",
+      [
+        "h68.7",
+        "v111.5",
+        "h-410",
+        "v-170",
+        "h30"
+      ]
+    ],
+    [
+      "dht1:GND",
+      "esp:GND.2",
+      "black",
+      [
+        "v35.1",
+        "h81.2",
+        "v119",
+        "h50"
+      ]
     ]
-  ]
+  ],
+  "dependencies": {}
 }
